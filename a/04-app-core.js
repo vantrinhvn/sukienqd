@@ -1226,10 +1226,9 @@ const QVis = {
                 // Áp dụng Phân Quyền Động & Cập nhật Thời gian thực (Realtime Dynamic Role Enforcement)
                 const originalNavigate = UI.navigate;
                 UI.navigate = (viewId, element = null, isMobile = false) => {
-                    if (State.currentUserRole === 'manager' && viewId !== 'dashboard') {
-                        if (!State.currentUserPerms || !State.currentUserPerms.includes(viewId)) {
-                            return Utils.toast("Lỗi quyền: Bạn không được Admin cấp phép truy cập chức năng này.", "error");
-                        }
+                    // Quản lý: vào được mọi chức năng (thao tác cơ bản, phần cấu hình tự ẩn), trừ Máy chủ VPS
+                    if (State.currentUserRole === 'manager' && viewId === 'vps') {
+                        return Utils.toast("Máy chủ VPS chỉ Quản trị viên dùng được.", "error");
                     }
                     originalNavigate(viewId, element, isMobile);
                 };
@@ -1261,7 +1260,7 @@ const QVis = {
                                 allViews.forEach(v => {
                                     const cards = document.querySelectorAll(`.card[onclick="UI.navigate('${v}')"]`);
                                     const navItems = document.querySelectorAll(`.m-nav-item[onclick*="'${v}'"], .nav-item[onclick*="'${v}'"], .m-menu-item[onclick*="'${v}'"], .q-act[onclick*="'${v}'"]`);
-                                    if (!myPerms.includes(v)) {
+                                    if (v === 'vps') {   // Quản lý: mọi chức năng trừ Máy chủ VPS
                                         cards.forEach(c => c.style.display = 'none');
                                         navItems.forEach(n => n.style.display = 'none');
                                     } else {
@@ -1272,15 +1271,15 @@ const QVis = {
                                 
                                 const statAccCard = document.getElementById('stat-accs');
                                 if (statAccCard && statAccCard.parentElement) {
-                                    statAccCard.parentElement.style.display = myPerms.includes('accounts') ? '' : 'none';
+                                    statAccCard.parentElement.style.display = '';
                                 }
 
                                 // => KIỂM TRA CHỨC NĂNG HIỆN TẠI (ĐẨY RA NGOÀI NẾU BỊ TƯỚC QUYỀN TRỰC TIẾP)
                                 const activeSection = document.querySelector('.view-section.active');
                                 if (activeSection) {
                                     const currentViewId = activeSection.id.replace('view-', '');
-                                    if (currentViewId !== 'dashboard' && !myPerms.includes(currentViewId)) {
-                                        Utils.toast("Quyền truy cập tính năng này vừa bị tước bỏ!", "error");
+                                    if (currentViewId === 'vps') {
+                                        Utils.toast("Máy chủ VPS chỉ Quản trị viên dùng được.", "error");
                                         
                                         // Đóng mọi Modal đang mở để hủy thay đổi dang dở
                                         document.querySelectorAll('.modal-overlay.active').forEach(m => {

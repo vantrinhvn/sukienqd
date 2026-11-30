@@ -106,7 +106,7 @@
         function allowed(s) {
             if (s.only && s.id === 'ledger' && !(S().currentUserHistoryCache || []).length) return false;
             var st = S(); if (st.currentUserRole !== 'manager') return true;
-            return (st.currentUserPerms || []).indexOf(s.view) >= 0;
+            return s.view !== 'vps';   // Quản lý: xem / xuất báo cáo mọi chức năng (trừ Máy chủ VPS)
         }
         function build() {
             if ($('modal-report')) return;
