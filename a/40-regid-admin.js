@@ -42,13 +42,13 @@
         /* ---------- Kết quả hệ thống tự tra (dòng nhỏ dưới trạng thái) ---------- */
         function autoText(a) {
             if (!a) return '';
-            if (!a.ok) return '🤖 Chưa tra được hồ sơ — duyệt tay';
+            if (!a.ok) return '🤖 Hệ thống không tra được — chuyển Admin / Quản lý duyệt tay';
             var who = a.nick ? '“' + a.nick + '”' : 'Nhân vật';
             if (a.split) return '⚠️ Các dịch vụ báo khác nhau: ' + (a.say || []).map(function (o) { return o.h.split('.')[0] + (o.g === cfgOf(CFG).guildId ? ' đúng' : ' khác') + ' quân đoàn'; }).join(', ') + ' — kiểm tra trong game rồi duyệt tay';
             if (a.suggest && a.inGuild && a.nameOk !== false && !a.dup) return '🤖 Gợi ý: ' + who + ' đang ở đúng quân đoàn' + (a.guildName ? ' ' + a.guildName : '') + ' — kiểm tra rồi bấm Phê duyệt';
-            if (a.inGuild && a.nameOk === false) return '⚠️ Trong game ID này tên ' + who + ', khác tên khai — kiểm tra rồi duyệt tay';
+            if (a.inGuild && a.nameOk === false) return '⚠️ Đúng quân đoàn nhưng tên trong game là ' + who + ', khác tên khai — hệ thống chuyển Admin / Quản lý duyệt';
             if (a.inGuild) return '🤖 ' + who + ' đang ở đúng quân đoàn' + (a.guildName ? ' ' + a.guildName : '') + (a.dup ? ' · ⚠️ ID trùng đơn khác, duyệt tay' : '');
-            return '🤖 ' + who + (a.guildId ? ' đang ở quân đoàn khác: ' + (a.guildName || a.guildId) : ' chưa vào quân đoàn nào');
+            return '🤖 ' + who + (a.guildId ? ' đang ở quân đoàn khác: ' + (a.guildName || a.guildId) : ' chưa vào quân đoàn nào') + ' — đã trả đơn lại';
         }
         R.autoLine = function (x) {
             var a = x && x.autoCheck; if (!a) return '';
@@ -69,13 +69,13 @@
         }
         function decide(id, x, yes) {
             var now = Date.now(), who = me();
-            var up = yes ? { status: 'approved', inGuild: true, approvedBy: who, approvedAt: now, checkedBy: who, checkedAt: now }
-                : { status: 'not_in_guild', inGuild: false, checkedBy: who, checkedAt: now };
+            var up = yes ? { status: 'approved', inGuild: true, returned: false, approvedBy: who, approvedAt: now, checkedBy: who, checkedAt: now }
+                : { status: 'not_in_guild', inGuild: false, returned: true, checkedBy: who, checkedAt: now };
             return fs().collection('users').doc(id).update(up).then(function () {
                 log(yes ? 'approve' : 'not_in_guild', x);
                 if (yes) notify(x.submitter, '✅ ID game đã được xác thực', 'Ban Quản Trị đã xác nhận bạn trong Quân Đoàn. ID ' + x.gameId + ' (' + (x.name || '') + ') đã được hệ thống xác thực.');
-                else notify(x.submitter, '⏳ Chưa thấy bạn trong Quân Đoàn', 'Hãy xin vào Quân Đoàn trong Free Fire bằng nhân vật ' + (x.name || '') + ' (ID ' + x.gameId + '). Ban Quản Trị sẽ kiểm tra và duyệt lại.');
-                toast(yes ? 'Đã xác thực ID của @' + x.submitter : 'Đã báo @' + x.submitter + ' chưa vào quân đoàn', yes ? 'success' : 'warning');
+                else notify(x.submitter, '🚫 Đơn ID game bị trả lại', 'Ban Quản Trị chưa thấy nhân vật ' + (x.name || '') + ' (ID ' + x.gameId + ') trong Quân Đoàn. Hãy xin vào Quân Đoàn trong Free Fire, rồi mở Đăng ký ID game và bấm "Gửi lại đơn".');
+                toast(yes ? 'Đã xác thực ID của @' + x.submitter : 'Đã trả đơn lại cho @' + x.submitter + ' (chưa vào quân đoàn)', yes ? 'success' : 'warning');
             });
         }
         function autoBox(x) {
@@ -142,20 +142,20 @@
             var c = cfgOf(CFG);
             $('rga-on').checked = c.on; $('rga-on-txt').textContent = c.on ? 'Đang bật' : 'Đang tắt';
             $('rga-auto').classList.toggle('off', !c.on);
-            if (!dirty) { $('rga-max').value = c.dailyMax || ''; $('rga-mode').value = c.mode; $('rga-guild').value = c.guildId; $('rga-region').value = c.region; $('rga-every').value = c.everyMin; $('rga-urls').value = c.urls.join('\n'); }
+            if (!dirty) { $('rga-max').value = c.dailyMax || ''; $('rga-mode').value = c.mode; $('rga-guild').value = c.guildId; $('rga-region').value = c.region; $('rga-urls').value = c.urls.join('\n'); }
             paintState(); paintUsage();
         }
         function paintState() {
             var c = cfgOf(CFG), el = $('rga-state'), t = STATE;
             if (!c.on) { el.className = 'rga-state off'; el.textContent = 'Đang tắt — đơn mới chờ Quản lý duyệt tay.'; return; }
             var md = c.mode === 'suggest' ? 'Chế độ chỉ gợi ý. ' : '';
-            if (!t || !t.lastRun) { el.className = 'rga-state'; el.textContent = md + 'Chưa quét lần nào. Máy chủ tự tra đơn mới và quét lại mỗi ' + c.everyMin + ' phút.'; return; }
+            if (!t || !t.lastRun) { el.className = 'rga-state'; el.textContent = md + 'Mỗi đơn quét 1 lần lúc gửi, không tự quét lại.'; return; }
             el.className = 'rga-state' + (t.errs && !t.ok ? ' err' : '');
-            el.textContent = md + 'Quét lúc ' + when(t.lastRun) + ': tra ' + (t.n || 0) + ' đơn · tự xác thực ' + (t.approved || 0) + ' · chưa vào ' + (t.notIn || 0) + (t.errs ? ' · không tra được ' + t.errs : '') + (t.left ? ' · còn ' + t.left + ' đơn lần sau' : '');
+            el.textContent = md + 'Lần bấm tra lại gần nhất ' + when(t.lastRun) + ': tra ' + (t.n || 0) + ' đơn · tự xác thực ' + (t.approved || 0) + ' · trả lại ' + (t.notIn || 0) + (t.errs ? ' · không tra được ' + t.errs : '') + (t.left ? ' · còn ' + t.left + ' đơn lần sau' : '');
             el.title = t.err || '';
         }
         function form() {
-            var g = String($('rga-guild').value || '').replace(/\D/g, ''), ev = Math.min(1440, Math.max(5, Math.round(+$('rga-every').value || 30)));
+            var g = String($('rga-guild').value || '').replace(/\D/g, ''), ev = cfgOf(CFG).everyMin;
             var urls = String($('rga-urls').value || '').split(/\n+/).map(function (u) { return u.trim(); }).filter(Boolean);
             return { dailyMax: Math.max(0, Math.floor(+$('rga-max').value || 0)), mode: $('rga-mode').value === 'suggest' ? 'suggest' : 'auto', guildId: g, region: $('rga-region').value || 'VN', everyMin: ev, urls: urls };
         }
@@ -223,7 +223,7 @@
             fs().collection('regid_auto').doc('state').onSnapshot(function (x) { STATE = x.exists ? x.data() : null; paintState(); }, function () {});
             fs().collection('regid_auto').doc('usage').onSnapshot(function (x) { USAGE = x.exists ? (x.data() || {}).days || {} : {}; paintUsage(); }, function () {});
             fs().collection('regid_log').orderBy('at', 'desc').limit(40).onSnapshot(function (q) { LOG = []; q.forEach(function (x) { LOG.push(x.data()); }); paintLog(); }, function () {});
-            ['rga-guild', 'rga-region', 'rga-every', 'rga-urls', 'rga-mode', 'rga-max'].forEach(function (k) { $(k).addEventListener('input', function () { dirty = true; }); $(k).addEventListener('change', function () { dirty = true; }); });
+            ['rga-guild', 'rga-region', 'rga-urls', 'rga-mode', 'rga-max'].forEach(function (k) { $(k).addEventListener('input', function () { dirty = true; }); $(k).addEventListener('change', function () { dirty = true; }); });
             $('rga-on').addEventListener('change', function () {
                 var on = this.checked; $('rga-on-txt').textContent = on ? 'Đang bật' : 'Đang tắt';
                 save({ on: on }).then(function () { toast(on ? 'Đã bật tự kiểm tra quân đoàn' : 'Đã tắt tự kiểm tra — đơn mới chờ duyệt tay', on ? 'success' : 'info'); }, function (e) { $('rga-on').checked = !on; fill(); toast(errMsg(e), 'error'); });

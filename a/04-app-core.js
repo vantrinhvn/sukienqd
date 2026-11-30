@@ -1660,7 +1660,7 @@ const QVis = {
                         const timeStr = new Date(d.timestamp).toLocaleString('vi-VN', {hour:'2-digit', minute:'2-digit', day:'2-digit', month:'2-digit'});
                         const by = st === 'approved' ? (d.approvedBy || '') : (d.checkedBy || ''), at = st === 'approved' ? d.approvedAt : d.checkedAt;
                         const badge = st === 'approved' ? `<span class="rga-st ok"><i class="fa-solid fa-circle-check"></i> Đã xác thực</span>`
-                            : st === 'not_in_guild' ? `<span class="rga-st no"><i class="fa-solid fa-user-xmark"></i> Chưa vào quân đoàn</span>`
+                            : st === 'not_in_guild' ? `<span class="rga-st no"><i class="fa-solid fa-user-xmark"></i> Đã trả lại · chưa vào QĐ</span>`
                             : `<span class="rga-st wait"><i class="fa-solid fa-hourglass-half"></i> Chờ duyệt</span>`;
                         const who = st !== 'pending' && by ? `<small class="rga-by">${qdH(by)}${at ? ' · ' + new Date(at).toLocaleString('vi-VN', {hour:'2-digit', minute:'2-digit', day:'2-digit', month:'2-digit'}) : ''}</small>` : '';
                         tbody.insertAdjacentHTML('beforeend', `

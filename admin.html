@@ -80,7 +80,7 @@
 
     <!-- Giao diện + mã của trang Admin nằm trong thư mục a/: admin.css và các file NN-ten.js (NN = thứ tự chạy);
          vài file dùng chung với trang thành viên nằm trong u/. Sửa xong chạy: python3 .github/scripts/stamp.py -->
-    <link rel="stylesheet" href="a/admin.css?v=fe5d1767">
+    <link rel="stylesheet" href="a/admin.css?v=c4999a79">
 
     <!-- QD ADMIN LAYOUT 2.1: thanh bên (máy tính) + thanh dưới & menu (điện thoại) -->
 
@@ -1193,14 +1193,13 @@
                         <div class="rga-auto-top">
                             <div>
                                 <h3 class="text-lg mb-2 flex items-center gap-2"><i class="fa-solid fa-robot text-warning"></i> Hệ thống tự kiểm tra quân đoàn</h3>
-                                <p class="text-muted text-sm">Thành viên gửi ID, máy chủ tự tra hồ sơ Free Fire của ID đó. Đang ở đúng Quân Đoàn thì <b>tự xác thực</b>; chưa vào thì báo thành viên và tự tra lại định kỳ. Tra không được thì đơn chờ Quản lý duyệt tay.</p>
+                                <p class="text-muted text-sm">Thành viên gửi đơn, hệ thống <b>quét ID 1 lần duy nhất</b> rồi báo kết quả cho thành viên: đúng Quân Đoàn + đúng tên thì <b>tự xác thực</b>; không ở quân đoàn thì <b>trả đơn lại</b> (thành viên vào quân đoàn rồi tự gửi lại); đúng quân đoàn nhưng <b>sai tên</b> hoặc không tra được thì <b>chuyển Admin + Quản lý</b> duyệt. Hệ thống không tự quét lại — muốn tra lại thì bấm <b>Tra lại</b>. Mỗi tài khoản gửi tối đa 3 lần / ngày.</p>
                             </div>
                             <label class="rga-sw"><span id="rga-on-txt">Đang tải…</span><span class="switch"><input type="checkbox" id="rga-on" aria-label="Bật hệ thống tự kiểm tra quân đoàn"><span class="slider"></span></span></label>
                         </div>
                         <div class="rga-auto-grid">
                             <label class="form-label">ID Quân Đoàn<input id="rga-guild" class="form-control" inputmode="numeric" autocomplete="off" placeholder="VD: 1011610530"></label>
                             <label class="form-label">Máy chủ<select id="rga-region" class="form-control"><option value="VN">Việt Nam (VN)</option><option value="SG">Singapore (SG)</option><option value="TH">Thái Lan (TH)</option><option value="ID">Indonesia (ID)</option><option value="IND">Ấn Độ (IND)</option><option value="BR">Brazil (BR)</option></select></label>
-                            <label class="form-label">Tra lại mỗi (phút)<input id="rga-every" type="number" min="5" max="1440" step="5" class="form-control"></label>
                         </div>
                         <label class="form-label rga-mode">Khi mọi dịch vụ tra đều thấy đúng quân đoàn và đúng tên
                             <select id="rga-mode" class="form-control"><option value="auto">Tự xác thực luôn</option><option value="suggest">Chỉ gợi ý — Quản lý bấm Phê duyệt</option></select>
@@ -1212,7 +1211,7 @@
                         </details>
                         <div class="rga-auto-act">
                             <button type="button" class="btn btn-warning" id="rga-save"><i class="fa-solid fa-save mr-2"></i> Lưu</button>
-                            <button type="button" class="btn btn-outline" id="rga-sweep"><i class="fa-solid fa-rotate mr-2"></i> Kiểm tra các đơn chờ ngay</button>
+                            <button type="button" class="btn btn-outline" id="rga-sweep"><i class="fa-solid fa-rotate mr-2"></i> Tra lại các đơn đang chờ</button>
                             <span class="rga-state" id="rga-state" role="status"></span>
                         </div>
                         <div class="rga-test">
@@ -1235,11 +1234,11 @@
                     <div class="card p-0 overflow-hidden">
                         <div class="card-header rga-head bg-warning-bg m-0 p-6" style="background: var(--color-warning-bg); border-bottom: 1px solid rgba(245, 158, 11, 0.2);">
                             <h3 class="card-title text-lg m-0 text-warning"><i class="fa-solid fa-id-badge"></i> Đơn ID Game</h3>
-                            <p class="rga-help">ID chỉ được xác thực (mới thêm được vào giải đấu) khi thành viên <b>đã ở trong Quân Đoàn Free Fire</b>: hệ thống tự tra, hoặc Quản lý bấm <b>Phê duyệt</b> và xác nhận.</p>
+                            <p class="rga-help">ID chỉ được xác thực (mới thêm được vào giải đấu) khi thành viên <b>đã ở trong Quân Đoàn Free Fire</b>: hệ thống quét 1 lần lúc gửi đơn, hoặc Admin / Quản lý bấm <b>Phê duyệt</b> và xác nhận. Đơn <b>Chờ duyệt</b> là đơn hệ thống chuyển lên (sai tên / không tra được).</p>
                             <div class="rga-tabs" id="rga-tabs" role="tablist" aria-label="Lọc đơn theo trạng thái">
                                 <button type="button" data-f="all" class="on">Tất cả <b>0</b></button>
                                 <button type="button" data-f="pending">⏳ Chờ duyệt <b>0</b></button>
-                                <button type="button" data-f="not_in_guild">🚫 Chưa vào quân đoàn <b>0</b></button>
+                                <button type="button" data-f="not_in_guild">🚫 Đã trả lại <b>0</b></button>
                                 <button type="button" data-f="approved">✅ Đã xác thực <b>0</b></button>
                             </div>
                         </div>
@@ -3641,7 +3640,7 @@
     <script id="qd-lucky-reward" src="u/05-qd-lucky-reward.js?v=cdc417a0"></script>
 
     <script src="u/06-lucky-schedule.js?v=80361552"></script>
-    <script src="a/04-app-core.js?v=7b41ec73"></script>
+    <script src="a/04-app-core.js?v=8cdcf07a"></script>
     <script id="qd-admin-layout-js" src="a/05-qd-admin-layout.js?v=b0c7d3ad"></script>
     <!-- ===== BÁO MẤT KẾT NỐI INTERNET (dùng chung mọi trang) ===== -->
     <div id="qd-net" class="qd-net" role="alert" aria-live="assertive" hidden>
@@ -3869,6 +3868,6 @@
     <script id="qd-roles-js" src="a/37-qd-roles.js?v=7c8234d0"></script>
     <script id="qvps-js" src="a/38-qvps.js?v=4db2f61b"></script>
     <script id="vma-js" src="a/39-vmsg-admin.js?v=638a5412"></script>
-    <script id="rga-js" src="a/40-regid-admin.js?v=d8cc4731"></script>
+    <script id="rga-js" src="a/40-regid-admin.js?v=7a4ff913"></script>
 </body>
 </html>

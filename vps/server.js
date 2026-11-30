@@ -18,7 +18,7 @@ const { DatabaseSync } = require('node:sqlite');
 const PORT = +process.env.PORT || 8787;
 const DATA = process.env.DATA || path.join(__dirname, 'data');
 const BK = path.join(DATA, 'backup');
-const VER = 'qd-vps-28';
+const VER = 'qd-vps-29';
 const SRC_URL = 'https://raw.githubusercontent.com/vantrinhvn/sukienqd/main/vps/server.js';
 fs.mkdirSync(BK, { recursive: true });
 
@@ -269,13 +269,24 @@ function checkWrites(conn, writes) {
 /* Đăng ký ID game (users): thành viên chỉ gửi được 1 đơn của chính mình, ở trạng thái chờ duyệt.
    Phê duyệt (status: approved = đã vào quân đoàn FF) / báo chưa vào quân đoàn chỉ Ban Quản Trị làm; thành viên không tự sửa / xóa đơn. */
 const REG_KEYS = new Set(['name', 'gameId', 'submitter', 'timestamp']);
+const REG_DAY_MAX = 3;   // mỗi tài khoản gửi (hoặc gửi lại) đơn tối đa 3 lần / ngày: mỗi lần gửi hệ thống tra 1 lần
+const REG_MAX_MSG = 'Hôm nay bạn đã gửi đơn ' + REG_DAY_MAX + ' lần. Mai gửi lại, hoặc nhờ Ban Quản Trị kiểm tra giúp';
+function regSent(u) {   // số lần đã gửi đơn hôm nay (mỗi lần gửi hệ thống tra 1 lần, ghi ở nhật ký tra)
+  let n = 0;
+  try { const day = ffDay(); for (const [, x] of COLS.get('regid_log') || new Map()) if (x.d && x.d.kind === 'auto' && x.d.by === u && ffDay(x.d.at) === day) n++; } catch (e) {}
+  return n;
+}
 function regRule(conn, w, cur) {
-  if (w.op === 'delete') return deny('permission-denied', 'Muốn sửa đơn, hãy nhờ Ban Quản Trị "Cho phép nộp lại"', w);
+  if (w.op === 'delete') {   // đơn bị trả lại (chưa vào quân đoàn): thành viên tự xóa để gửi lại (hết lượt gửi hôm nay thì giữ đơn cũ)
+    if (cur && cur.d && cur.d.submitter === conn.u && cur.d.status === 'not_in_guild') return regSent(conn.u) >= REG_DAY_MAX ? deny('resource-exhausted', REG_MAX_MSG, w) : undefined;
+    return deny('permission-denied', 'Muốn sửa đơn, hãy nhờ Ban Quản Trị "Cho phép nộp lại"', w);
+  }
   if (cur || w.op !== 'set' || w.merge) return deny('permission-denied', 'Đơn đã gửi không tự sửa được — liên hệ Ban Quản Trị', w);
   const d = w.data || {};
   if (d.submitter !== conn.u) return deny('permission-denied', 'Chỉ gửi được đơn của chính mình', w);
   if (Object.keys(d).some(k => !REG_KEYS.has(k))) return deny('permission-denied', 'Đơn chỉ gồm tên nhân vật và ID game — việc xác thực do Ban Quản Trị làm', w);
   if (typeof d.name !== 'string' || !d.name.trim() || d.name.length > 60 || !/^\d{3,20}$/.test(String(d.gameId || ''))) return deny('invalid-argument', 'Tên nhân vật hoặc ID game không hợp lệ', w);
+  if (regSent(conn.u) >= REG_DAY_MAX) return deny('resource-exhausted', REG_MAX_MSG, w);
   for (const [, x] of COLS.get('users') || new Map()) {
     if (x.d && x.d.submitter === conn.u) return deny('already-exists', 'Bạn đã nộp đơn định danh rồi', w);
     if (x.d && String(x.d.gameId) === String(d.gameId)) return deny('already-exists', 'ID game này đã được tài khoản khác đăng ký. Nếu đúng là ID của bạn, hãy báo Ban Quản Trị', w);
@@ -2222,7 +2233,7 @@ async function ffOne(t, uid, cfg, fresh) {   // tra 1 dịch vụ
    agree = mọi dịch vụ tra được đều cùng 1 quân đoàn; split = có dịch vụ báo khác */
 async function ffLookup(uid, cfg, fresh, meta) {
   const key = cfg.region + ':' + uid + ':' + cfg.urls.join('|'), hit = FFC.get(key);
-  if (!fresh && hit && Date.now() - hit.at < 20e3) return hit.r;   // chỉ gộp các lần tra trùng ngay liền nhau (không tính thêm lượt)
+  if (!fresh && !(meta && meta.kind === 'auto') && hit && Date.now() - hit.at < 20e3) return hit.r;   // gộp các lần Admin bấm tra trùng liền nhau; đơn thành viên gửi lên luôn quét mới
   const tries = await Promise.all(cfg.urls.map(t => ffOne(t, uid, cfg, fresh)));
   const oks = tries.filter(x => x.ok), mt = meta || {};
   ffCount(tries, mt.kind || 'auto');
@@ -2232,6 +2243,15 @@ async function ffLookup(uid, cfg, fresh, meta) {
   ffLog(uid, mt.kind || 'auto', mt.by, out, cfg, mt.reg);
   FFC.set(key, { at: Date.now(), r: out }); if (FFC.size > 500) FFC.delete(FFC.keys().next().value);
   return out;
+}
+function ffStaff(title, body, now) {   // báo Admin + Quản lý (có quyền Đăng ký ID game) qua thông báo app
+  const W = [];
+  for (const [, a] of COLS.get('accounts') || new Map()) {
+    const d = a.d || {}; if (!d.user || d.locked === true || W.length >= 20) continue;
+    const can = d.role === 'admin' || d.owner === true || (d.role === 'manager' && (!Array.isArray(d.permissions) || d.permissions.includes('registration')));
+    if (can) W.push({ op: 'set', path: 'push_broadcast/' + actId(), data: { title, body, image: '', target: d.user, status: 'pending', createdAt: now, by: 'vps', kind: 'regid_staff', act: 'regid_admin' } });
+  }
+  return W;
 }
 function ffPush(u, title, body, now) { return { op: 'set', path: 'push_broadcast/' + actId(), data: { title, body, image: '', target: u, status: 'pending', createdAt: now, by: 'vps', kind: 'regid', act: 'regid' } }; }
 /* Tên nhân vật khai trong đơn phải khớp tên trong game (dịch vụ trả về): khác tên = dữ liệu cũ hoặc ID không phải của người khai -> không tự duyệt */
@@ -2257,42 +2277,50 @@ async function regCheck(id, fresh, meta) {
   try {
     const r = await ffLookup(uid, cfg, fresh, Object.assign({ reg: id }, meta || {})), now = Date.now(), x = getDoc('users/' + id);
     if (!x || !x.d || (x.d.status === 'approved' && !ffRedo(x.d))) return { skip: 'changed' };   // trong lúc tra: đã có người duyệt / xóa đơn
+    const first = !!(meta && meta.kind === 'auto'), dd = x.d, uu = dd.submitter || '';
     if (!r.ok) {
       const e = r.tries.map(t => t.host + ': ' + t.err).join(' · ').slice(0, 300) || 'Chưa có dịch vụ tra cứu';
-      if (x.d.status === 'approved') return { ok: false, err: e, tries: r.tries };   // tra lại đơn đã duyệt mà dịch vụ lỗi: giữ nguyên, lần sau tra tiếp
-      commit([{ op: 'update', path: 'users/' + id, data: { autoCheck: { at: now, ok: false, err: e } } }], null, ACT_LOCAL);
-      return { ok: false, err: e, tries: r.tries };
+      if (dd.status === 'approved') return { ok: false, err: e, tries: r.tries };   // tra lại đơn đã duyệt mà dịch vụ lỗi: giữ nguyên
+      const Wf = [{ op: 'update', path: 'users/' + id, data: { autoCheck: { at: now, ok: false, err: e } } }];
+      if (first) {   // lần quét duy nhất không tra được -> chuyển Admin / Quản lý, báo thành viên
+        if (uu) Wf.push(ffPush(uu, '⏳ Đơn ID game đang chờ Ban Quản Trị duyệt', 'Hệ thống chưa tra được ID ' + uid + ' lúc này. Ban Quản Trị sẽ kiểm tra bạn đã ở trong Quân Đoàn chưa rồi duyệt.', now));
+        Wf.push(...ffStaff('🆔 Đơn ID game cần duyệt tay', '@' + uu + ' · ID ' + uid + ' (' + (dd.name || '') + '): hệ thống không tra được.', now));
+      }
+      commit(Wf, null, ACT_LOCAL);
+      return { ok: false, err: e, tries: r.tries, status: dd.status || 'pending' };
     }
     const d = x.d, u = d.submitter || '', yes = r.oks.filter(o => o.guildId === cfg.guildId), no = r.oks.filter(o => o.guildId !== cfg.guildId);
     // đúng quân đoàn chỉ khi MỌI dịch vụ tra được đều báo đúng; có dịch vụ báo khác -> chưa chắc (duyệt tay)
     const inG = yes.length > 0 && !no.length, split = yes.length > 0 && no.length > 0, b = inG ? yes[0] : no[0] || r.best;
     let dup = false; for (const [oid, y] of COLS.get('users') || new Map()) if (oid !== id && y.d && String(y.d.gameId) === uid) { dup = true; break; }
-    const nameOk = r.oks.some(o => ffNameMatch(d.name, o.nick));
+    const nameOk = r.oks.some(o => ffNameMatch(d.name, o.nick)), suggest = cfg.mode === 'suggest';
     const ac = { at: now, ok: true, src: r.oks.map(o => o.host).join(', '), nick: b.nick, guildId: b.guildId, guildName: b.guildName, inGuild: inG, nameOk, rule: FF_RULE, n: r.oks.length,
       say: r.oks.map(o => ({ h: o.host, g: o.guildId || '', gn: (o.guildName || '').slice(0, 40), nk: (o.nick || '').slice(0, 40) })) };
     if (dup) ac.dup = true;
     if (split) ac.split = true;
-    if (cfg.mode === 'suggest') {   // chế độ chỉ gợi ý: ghi kết quả tra, không đổi trạng thái đơn (Quản lý bấm duyệt)
-      ac.suggest = true;
-      commit([{ op: 'update', path: 'users/' + id, data: { autoCheck: ac } }], null, ACT_LOCAL);
-      return { ok: true, inGuild: inG, split, nameOk, nick: b.nick, guildId: b.guildId, guildName: b.guildName, src: ac.src, status: d.status || 'pending', suggest: true };
-    }
+    if (suggest) ac.suggest = true;
     const up = { autoCheck: ac }, W = [], wasOk = d.status === 'approved';
-    if (wasOk) {   // đơn hệ thống đã duyệt theo luật cũ: còn khớp thì giữ; không khớp tên / không còn ở quân đoàn -> trả về chờ duyệt
+    if (wasOk) {   // đơn hệ thống đã duyệt theo luật cũ (Admin bấm tra lại): còn khớp thì giữ; không khớp -> trả về chờ duyệt
       if (!(inG && !dup && nameOk)) {
         Object.assign(up, { status: inG || split ? 'pending' : 'not_in_guild', inGuild: inG, approvedBy: null, approvedAt: null, checkedBy: 'Hệ thống', checkedAt: now });
         W.push({ op: 'set', path: 'admin_logs/' + actId(), data: { type: 'regid', action: 'auto_revoke', user: u, gameId: uid, name: d.name || '', nick: b.nick, guildId: b.guildId, reason: split ? 'split' : !inG ? 'guild' : !nameOk ? 'name' : 'dup', by: 'Hệ thống', timestamp: now } });
       }
-    } else if (inG && !dup && nameOk) {
-      Object.assign(up, { status: 'approved', inGuild: true, approvedBy: 'Hệ thống', approvedAt: now, checkedBy: 'Hệ thống', checkedAt: now });
+    } else if (inG && !dup && nameOk && !suggest) {   // đúng quân đoàn + đúng tên -> tự xác thực
+      Object.assign(up, { status: 'approved', inGuild: true, returned: false, approvedBy: 'Hệ thống', approvedAt: now, checkedBy: 'Hệ thống', checkedAt: now });
       if (u) W.push(ffPush(u, '✅ ID game đã được xác thực', 'Hệ thống đã thấy ' + (b.nick || d.name || 'bạn') + ' trong Quân Đoàn' + (b.guildName ? ' ' + b.guildName : '') + '. ID ' + uid + ' đã được xác thực.', now));
       W.push({ op: 'set', path: 'admin_logs/' + actId(), data: { type: 'regid', action: 'auto_approve', user: u, gameId: uid, name: d.name || '', nick: b.nick, guildId: b.guildId, by: 'Hệ thống', timestamp: now } });
-    } else if ((inG || split) && d.status === 'not_in_guild') {   // đã vào quân đoàn nhưng tên khác / ID trùng / dịch vụ báo khác nhau: về chờ duyệt tay
-      Object.assign(up, { status: 'pending', checkedBy: 'Hệ thống', checkedAt: now });
-    } else if (!inG && !split && d.status !== 'not_in_guild') {
-      Object.assign(up, { status: 'not_in_guild', inGuild: false, checkedBy: 'Hệ thống', checkedAt: now });
-      if (u) W.push(ffPush(u, '⏳ Chưa thấy bạn trong Quân Đoàn', (b.guildId ? 'Nhân vật ' + (b.nick || uid) + ' đang ở quân đoàn ' + (b.guildName || b.guildId) + '. ' : 'Nhân vật ' + (b.nick || uid) + ' chưa vào quân đoàn nào. ')
-        + 'Hãy xin vào Quân Đoàn ' + cfg.guildId + ' trong Free Fire, hệ thống sẽ tự kiểm tra lại và xác thực.', now));
+    } else if (!inG && !split) {   // không ở quân đoàn -> TRẢ ĐƠN LẠI cho thành viên (vào quân đoàn rồi gửi lại; hệ thống không tự tra lại)
+      Object.assign(up, { status: 'not_in_guild', inGuild: false, returned: true, checkedBy: 'Hệ thống', checkedAt: now });
+      if (u && (first || d.status !== 'not_in_guild')) W.push(ffPush(u, '🚫 Đơn ID game bị trả lại', (b.guildId ? 'Nhân vật ' + (b.nick || uid) + ' đang ở quân đoàn ' + (b.guildName || b.guildId) + ', không phải Quân Đoàn ' + cfg.guildId + '. ' : 'Nhân vật ' + (b.nick || uid) + ' chưa vào quân đoàn nào. ')
+        + 'Hãy xin vào Quân Đoàn ' + cfg.guildId + ' trong Free Fire, rồi mở Đăng ký ID game và bấm "Gửi lại đơn".', now));
+    } else {   // đúng quân đoàn nhưng tên khác / ID trùng / dịch vụ báo khác nhau / chế độ gợi ý -> chuyển Admin + Quản lý duyệt
+      const why = split ? 'các dịch vụ tra cứu báo khác nhau' : dup ? 'ID trùng với đơn khác' : !nameOk ? 'tên trong game "' + (b.nick || '?') + '" khác tên khai "' + (d.name || '') + '"' : 'hệ thống gợi ý: đúng quân đoàn, đúng tên';
+      ac.why = why;
+      Object.assign(up, { status: 'pending', returned: false, checkedBy: 'Hệ thống', checkedAt: now });
+      if (first || d.status === 'not_in_guild') {
+        if (u) W.push(ffPush(u, '⏳ Đơn ID game đang chờ Ban Quản Trị duyệt', (inG && !nameOk ? 'ID ' + uid + ' đang ở đúng Quân Đoàn nhưng tên trong game là "' + (b.nick || '?') + '", khác tên bạn khai. ' : '') + 'Ban Quản Trị sẽ kiểm tra rồi duyệt.', now));
+        W.push(...ffStaff('🆔 Đơn ID game cần duyệt', '@' + u + ' · ID ' + uid + ': ' + why + '.', now));
+      }
     }
     W.unshift({ op: 'update', path: 'users/' + id, data: up });
     commit(W, null, ACT_LOCAL);
@@ -2304,7 +2332,7 @@ const FF_SOON = new Set();
 function ffSoon(id) {   // đơn vừa gửi (chưa tra lần nào) -> tra sau 3 giây
   const x = getDoc('users/' + id); if (!x || !x.d || x.d.status === 'approved' || x.d.autoCheck || FF_SOON.has(id)) return;
   if (!ffCfg().on) return;
-  FF_SOON.add(id); setTimeout(() => { FF_SOON.delete(id); regCheck(id, false, { kind: 'auto' }).catch(e => console.error('[quân đoàn] tra lỗi', e)); }, +process.env.QD_FF_SOON || 3000);
+  FF_SOON.add(id); setTimeout(() => { FF_SOON.delete(id); regCheck(id, false, { kind: 'auto', by: x.d.submitter || '' }).catch(e => console.error('[quân đoàn] tra lỗi', e)); }, +process.env.QD_FF_SOON || 3000);
 }
 let ffBusy = false;
 async function ffSweep(force) {
@@ -2330,8 +2358,7 @@ async function ffSweep(force) {
   try { commit([{ op: 'set', path: 'regid_auto/state', data: Object.assign({ lastRun: Date.now(), force: !!force }, sum, { err: String(sum.err).slice(0, 300) }) }], null, ACT_LOCAL); } catch (e) {}
   return sum;
 }
-setInterval(() => { ffSweep(false).catch(e => console.error('[quân đoàn] quét lỗi', e)); }, +process.env.QD_FF_TICK || 5 * 60e3);
-setTimeout(() => { ffSweep(false).catch(() => {}); }, +process.env.QD_FF_FIRST || 45000);
+// Không tự quét lại định kỳ: mỗi đơn chỉ tra 1 lần lúc gửi; tra lại khi Admin / Quản lý bấm (Tra lại / Tra lại các đơn đang chờ)
 async function regAdmin(conn, m) {
   if (m.fn === 'regTest') {   // Thử tra 1 ID (dùng cấu hình đang nhập, chưa cần lưu)
     const uid = String(m.uid || '').replace(/\D/g, ''); if (!/^\d{3,20}$/.test(uid)) throw err('invalid-argument', 'Nhập ID game (chỉ gồm số)');

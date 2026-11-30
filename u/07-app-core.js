@@ -2596,13 +2596,20 @@
                         }
                         if (isLocked) return Utils.toast("Đăng ký đã bị đóng hoặc quá hạn!", "error");
                     }
-                    if (mine) return Utils.toast("Bạn đã nộp đơn định danh rồi!", "error");
+                    // Đơn bị trả lại (chưa vào quân đoàn) -> gửi lại: xóa đơn cũ rồi gửi đơn mới (hệ thống quét lại 1 lần)
+                    const back = R && R.mine && R.mine.status === 'not_in_guild' && R.mineId;
+                    if (mine && !back) return Utils.toast("Bạn đã nộp đơn định danh rồi!", "error");
+                    if (back) {
+                        try { await db.collection("users").doc(R.mineId).delete(); }
+                        catch (e) { return Utils.toast(e && e.message ? e.message : "Không gửi lại được, thử lại sau.", "error"); }
+                        R.editing = false;
+                    }
                     // Ghi đơn: màn hình đổi sang "Đã đăng ký ✓" ngay lập tức (bản ghi hiện tức thì trên máy), máy chủ xác nhận song song
                     const ref = db.collection("users").doc();
                     const saved = ref.set({ name: n.slice(0, 60), gameId: id, submitter: State.currentUser, timestamp: Date.now() });
                     nEl.value = ""; idEl.value = ""; window.UI.closeModal('modal-registration');
-                    Utils.toast("Đã gửi đơn! Hệ thống đang kiểm tra bạn đã vào Quân Đoàn chưa.", "success");
-                    saved.catch(err => { console.error(err); nEl.value = n; idEl.value = id; Utils.toast(err && err.code === 'permission-denied' || err && err.code === 'already-exists' || err && err.code === 'invalid-argument' ? (err.message || "Đơn bị từ chối.") : "Lỗi mạng. Đơn bị từ chối, vui lòng gửi lại.", "error"); });
+                    Utils.toast("Đã gửi đơn! Hệ thống đang quét ID, kết quả báo trong mục Thông báo 🔔.", "success");
+                    saved.catch(err => { console.error(err); nEl.value = n; idEl.value = id; Utils.toast(err && /permission-denied|already-exists|invalid-argument|resource-exhausted/.test(err.code || '') ? (err.message || "Đơn bị từ chối.") : "Lỗi mạng. Đơn bị từ chối, vui lòng gửi lại.", "error"); });
                 } catch (err) {
                     Utils.toast("Lỗi hệ thống khi kiểm tra thông tin định danh.", "error");
                 } finally { window.AppCore._regBusy = false; }
