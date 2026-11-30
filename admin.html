@@ -80,7 +80,7 @@
 
     <!-- Giao diện + mã của trang Admin nằm trong thư mục a/: admin.css và các file NN-ten.js (NN = thứ tự chạy);
          vài file dùng chung với trang thành viên nằm trong u/. Sửa xong chạy: python3 .github/scripts/stamp.py -->
-    <link rel="stylesheet" href="a/admin.css?v=e6b370a9">
+    <link rel="stylesheet" href="a/admin.css?v=c4999a79">
 
     <!-- QD ADMIN LAYOUT 2.1: thanh bên (máy tính) + thanh dưới & menu (điện thoại) -->
 
@@ -463,15 +463,12 @@
             <select id="role-select" hidden><option value="user"></option><option value="manager"></option><option value="admin"></option></select>
             <div class="qr-roles" id="qr-roles">
                 <button type="button" class="qr-role" data-r="user"><b>👤 Thành viên</b><span>Dùng trang sự kiện: điểm danh, trò chơi, chat, đổi quà. Không vào được Admin.</span></button>
-                <button type="button" class="qr-role" data-r="manager"><b>🧑‍💼 Quản lý</b><span>Vào <u>mọi chức năng</u> của Admin nhưng <u>chỉ thao tác cơ bản</u>: duyệt tài khoản / ID game, chạy sự kiện, đăng bài, trả thưởng, xem &amp; xuất báo cáo. Không thấy phần cấu hình hệ thống, không cấp quyền, không đụng tài khoản Ban Quản Trị, không vào Máy chủ VPS.</span></button>
+                <button type="button" class="qr-role" data-r="manager"><b>🧑‍💼 Quản lý</b><span>Vào Admin nhưng <u>chỉ các mục bạn chọn bên dưới</u>. Không cấp quyền cho ai, không đụng tài khoản Ban Quản Trị, không xem mật khẩu Ban Quản Trị, không vào Máy chủ VPS.</span></button>
                 <button type="button" class="qr-role" data-r="admin"><b>🛡️ Quản trị viên</b><span><u>Toàn quyền</u>: mọi mục trong Admin, cấp / tước quyền người khác, Máy chủ VPS (sao lưu, khôi phục, sửa dữ liệu). Chỉ cấp cho người thật sự tin tưởng.</span></button>
             </div>
             <div id="permission-box" class="qr-perms" hidden>
-                <div class="qr-ph"><b><i class="fa-solid fa-user-tie"></i> Quản lý làm được / không làm được</b></div>
-                <div class="qr-can">
-                    <div><b>✅ Được làm</b><ul><li>Vào mọi chức năng, xem số liệu, xuất báo cáo</li><li>Duyệt tài khoản mới, duyệt / trả lại đơn ID game</li><li>Chạy sự kiện: quay số trực tiếp, sơ đồ giải đấu, câu hỏi vòng quay</li><li>Đăng bản tin, video, gửi thông báo app</li><li>Trả thưởng (đánh dấu đã chuyển), xử lý tài khoản thành viên</li></ul></div>
-                    <div><b>🔒 Không thấy / không làm được</b><ul><li>Bật / tắt tính năng, lịch, giá, bảng thưởng</li><li>Bảo mật, chống gian lận, máy chủ gọi, bot báo cáo</li><li>Bảo trì, xóa dữ liệu, Máy chủ VPS</li><li>Cấp quyền, sửa tài khoản Ban Quản Trị</li><li>Tạo quà toàn hệ thống, tặng hàng loạt</li></ul></div>
-                </div>
+                <div class="qr-ph"><b><i class="fa-solid fa-list-check"></i> Mục Quản lý được dùng</b><span><button type="button" class="qr-mini" id="qr-all">Chọn hết</button><button type="button" class="qr-mini" id="qr-none">Bỏ hết</button></span></div>
+                <div class="qr-grid" id="qr-grid"></div>
             </div>
             <p class="qr-note">👑 <b>Chủ hệ thống</b> (tài khoản tạo bằng lệnh <code>qd admin</code> trên VPS) luôn toàn quyền, không ai trên web hạ quyền / khóa / xóa được.</p>
             <button class="btn btn-primary w-full" id="btn-save-role" onclick="AdminActions.saveRole()" style="padding: 14px;"><i class="fa-solid fa-floppy-disk mr-2"></i> Lưu phân quyền</button>
@@ -953,7 +950,7 @@
                         </button>
                     </div>
 
-                    <div class="card mb-8 adm-only" style="border-left: 4px solid var(--color-success); padding: 24px;">
+                    <div class="card mb-8" style="border-left: 4px solid var(--color-success); padding: 24px;">
                         <div class="flex justify-between items-start flex-wrap gap-6">
                             <div class="max-w-md">
                                 <h3 class="text-lg mb-2 flex items-center gap-2"><i class="fa-solid fa-store text-success"></i> Trạm Quy Đổi Vật Phẩm</h3>
@@ -976,7 +973,7 @@
                     </div>
 
                     <!-- Danh mục vật phẩm quy đổi (settings/point_shop_config.items; đã đổi: point_shop_stock/counts) -->
-                    <div class="card mb-8 adm-only">
+                    <div class="card mb-8">
                         <div class="card-header border-strong" style="border-bottom: 1px solid var(--border-strong); flex-wrap: wrap; gap: 12px;">
                             <h3 class="card-title"><i class="fa-solid fa-gifts text-success"></i> Danh Mục Vật Phẩm Quy Đổi</h3>
                             <span class="text-muted text-sm" id="sh-dirty-note"></span>
@@ -1019,7 +1016,7 @@
                         </div>
                     </div>
 
-                    <div class="card mb-8 adm-only" style="border-left: 4px solid var(--brand-primary); padding: 24px;">
+                    <div class="card mb-8" style="border-left: 4px solid var(--brand-primary); padding: 24px;">
                         <div class="flex justify-between items-start flex-wrap gap-6">
                             <div class="max-w-md">
                                 <h3 class="text-lg mb-2 flex items-center gap-2"><i class="fa-solid fa-list-check text-primary"></i> Cấu hình Thưởng Nhiệm Vụ</h3>
@@ -1076,7 +1073,7 @@
                         </button>
                     </div>
                     
-                    <div class="card mb-8 adm-only" style="border-left: 4px solid var(--brand-primary); padding: 24px;">
+                    <div class="card mb-8" style="border-left: 4px solid var(--brand-primary); padding: 24px;">
                         <div class="flex justify-between items-center flex-wrap gap-6">
                             <div class="max-w-md">
                                 <h3 class="text-lg mb-2 flex items-center gap-2"><i class="fa-solid fa-clock text-primary"></i> Cấu hình Khung giờ Hoạt động</h3>
@@ -1097,7 +1094,7 @@
                         </div>
                     </div>
 
-                    <div class="card mb-8 adm-only" style="border-left: 4px solid var(--color-warning); padding: 24px;">
+                    <div class="card mb-8" style="border-left: 4px solid var(--color-warning); padding: 24px;">
                         <div class="flex justify-between items-start flex-wrap gap-6">
                             <div class="max-w-md">
                                 <h3 class="text-lg mb-2 flex items-center gap-2"><i class="fa-solid fa-gift text-warning"></i> Thưởng Vật Phẩm Điểm Danh</h3>
@@ -1161,7 +1158,7 @@
                     </div>
 
                     <!-- Cấu hình Đóng/Mở và Hẹn giờ đóng vòng đăng ký -->
-                    <div class="card mb-8 adm-only" style="border-left: 4px solid var(--color-warning); padding: 24px;">
+                    <div class="card mb-8" style="border-left: 4px solid var(--color-warning); padding: 24px;">
                         <div class="flex justify-between items-start flex-wrap gap-6">
                             <div class="max-w-md">
                                 <h3 class="text-lg mb-2 flex items-center gap-2"><i class="fa-solid fa-calendar-xmark text-warning"></i> Cấu hình Đóng/Mở Vòng Đăng Ký</h3>
@@ -1192,7 +1189,7 @@
                     </div>
 
                     <!-- Hệ thống tự kiểm tra quân đoàn Free Fire (a/40-regid-admin.js) -->
-                    <div class="card mb-8 rga-auto adm-only" id="rga-auto">
+                    <div class="card mb-8 rga-auto" id="rga-auto">
                         <div class="rga-auto-top">
                             <div>
                                 <h3 class="text-lg mb-2 flex items-center gap-2"><i class="fa-solid fa-robot text-warning"></i> Hệ thống tự kiểm tra quân đoàn</h3>
@@ -1331,7 +1328,7 @@
                         </div>
                     </div>
                     <!-- ===== TIỀN THƯỞNG GIẢI ĐẤU (bản 24): settings/tournament_prize — khối tour-prize-admin-js ===== -->
-                    <div class="card mb-6 tp-card adm-only" id="tp-card">
+                    <div class="card mb-6 tp-card" id="tp-card">
                         <div class="tp-head">
                             <h3 class="text-lg m-0 flex items-center gap-2"><i class="fa-solid fa-sack-dollar" style="color:#f59e0b"></i> Tiền Thưởng Giải Đấu</h3>
                             <p class="text-muted text-sm m-0 mt-1">Mỗi hạng đặt <b>tiền mặt</b>, <b>điểm lì xì</b>, <b>lượt vòng quay / rút lì xì / ném còn</b> và quà khác — Giải Đơn, Giải Đôi riêng. Thành viên xem bảng giải thưởng ở trang <b>Giải Đấu</b>.
@@ -1424,7 +1421,7 @@
                         </button>
                     </div>
 
-                    <div class="card mb-8 adm-only" style="border-left: 4px solid var(--color-danger); padding: 24px;">
+                    <div class="card mb-8" style="border-left: 4px solid var(--color-danger); padding: 24px;">
                         <div class="flex justify-between items-center flex-wrap gap-6">
                             <div class="max-w-md">
                                 <h3 class="text-lg mb-2 flex items-center gap-2"><i class="fa-solid fa-gears text-danger"></i> Cấu hình Đấu Trường</h3>
@@ -1551,7 +1548,7 @@
                         </div>
 
                         <!-- Chế độ quay theo giờ - nhiều lượt (settings/lucky_live.rounds + settings/lucky_round_presets) -->
-                        <div class="mt-6 ln-rounds-box adm-only">
+                        <div class="mt-6 ln-rounds-box">
                             <div class="flex justify-between items-center flex-wrap gap-3 mb-2">
                                 <h4 class="flex items-center gap-2 m-0" style="font-size: 16px;"><i class="fa-solid fa-clock text-warning"></i> Chế Độ Quay Theo Giờ</h4>
                                 <span id="ln-sched-summary" class="text-sm font-bold text-muted">Chưa có lịch quay.</span>
@@ -1582,7 +1579,7 @@
                     </div>
 
                     <!-- Thưởng khi trúng số (settings/lucky_reward_config) — khối lucky-reward-admin-js -->
-                    <div class="card mb-8 lr-card adm-only" id="lr-card">
+                    <div class="card mb-8 lr-card" id="lr-card">
                         <div class="lr-head">
                             <div>
                                 <h3 class="text-lg m-0 flex items-center gap-2"><i class="fa-solid fa-gift" style="color:#ec4899"></i> Phần Thưởng Khi Trúng Số</h3>
@@ -1702,7 +1699,7 @@
                     </div>
 
                     <!-- Cấu hình Đóng/Mở và Hẹn giờ đóng Vòng Quay -->
-                    <div class="card mb-8 adm-only" style="border-left: 4px solid var(--brand-primary); padding: 24px;">
+                    <div class="card mb-8" style="border-left: 4px solid var(--brand-primary); padding: 24px;">
                         <div class="flex justify-between items-start flex-wrap gap-6">
                             <div class="max-w-md">
                                 <h3 class="text-lg mb-2 flex items-center gap-2"><i class="fa-solid fa-calendar-xmark text-primary"></i> Cấu hình Đóng/Mở Vòng Quay</h3>
@@ -1733,7 +1730,7 @@
                     </div>
 
                     <!-- Phần thưởng Vòng Quay: mệnh giá + số lượng + tỉ lệ (settings/wheel_config.prizes, đếm đã trúng ở wheel_stock/counts) -->
-                    <div class="card mb-8 adm-only">
+                    <div class="card mb-8">
                         <div class="card-header border-strong" style="border-bottom: 1px solid var(--border-strong); flex-wrap: wrap; gap: 12px;">
                             <h3 class="card-title"><i class="fa-solid fa-dharmachakra text-primary"></i> Phần Thưởng Vòng Quay: Mệnh Giá, Số Lượng &amp; Tỉ Lệ</h3>
                             <span class="badge badge-online px-4 py-2 text-sm" id="wheel-total-chance" style="background: var(--color-info-bg, rgba(14,165,233,.15)); color: var(--color-info); border-color: var(--color-info);">Tổng tỉ lệ: --</span>
@@ -1800,7 +1797,7 @@
                             </div>
                         </div>
                         <!-- Cài đặt hiển thị câu hỏi ở trang người dùng (settings/wheel_config.quiz) -->
-                        <div class="wq-set adm-only">
+                        <div class="wq-set">
                             <div class="wq-set-title">
                                 <span><i class="fa-solid fa-sliders text-success mr-2"></i> Cài đặt hiển thị câu hỏi ở trang người dùng</span>
                                 <span class="wq-live" id="wq-live">—</span>
@@ -1922,7 +1919,7 @@
                     </div>
 
                     <!-- Cấu hình Đóng/Mở và Hẹn giờ đóng Rút Lì Xì (settings/tranhthuong_config) -->
-                    <div class="card mb-8 adm-only" style="border-left: 4px solid var(--color-danger); padding: 24px;">
+                    <div class="card mb-8" style="border-left: 4px solid var(--color-danger); padding: 24px;">
                         <div class="flex justify-between items-start flex-wrap gap-6">
                             <div class="max-w-md">
                                 <h3 class="text-lg mb-2 flex items-center gap-2"><i class="fa-solid fa-calendar-xmark text-danger"></i> Cấu hình Đóng/Mở Rút Lì Xì</h3>
@@ -1953,7 +1950,7 @@
                     </div>
 
                     <!-- Phần thưởng Rút Lì Xì: mệnh giá + số lượng + tỉ lệ (settings/tranhthuong_config.prizes, đếm đã trúng ở tranhthuong_stock/counts) -->
-                    <div class="card mb-8 adm-only">
+                    <div class="card mb-8">
                         <div class="card-header border-strong" style="border-bottom: 1px solid var(--border-strong); flex-wrap: wrap; gap: 12px;">
                             <h3 class="card-title"><i class="fa-solid fa-sack-dollar text-danger"></i> Phần Thưởng Lì Xì: Mệnh Giá, Số Lượng &amp; Tỉ Lệ</h3>
                             <span class="badge badge-online px-4 py-2 text-sm" id="tt-total-chance" style="background: rgba(239, 68, 68, 0.15); color: var(--color-danger); border-color: var(--color-danger);">Tổng tỉ lệ: --</span>
@@ -2039,7 +2036,7 @@
                     </div>
 
                     <!-- 1. Đóng / Mở cửa -->
-                    <div class="card mb-8 adm-only" style="border-left: 4px solid var(--color-danger); padding: 24px;">
+                    <div class="card mb-8" style="border-left: 4px solid var(--color-danger); padding: 24px;">
                         <div class="flex justify-between items-start flex-wrap gap-6">
                             <div class="max-w-md" style="flex: 1 1 280px;">
                                 <h3 class="text-lg mb-2 flex items-center gap-2"><i class="fa-solid fa-door-open text-danger"></i> Đóng / Mở Cửa Lì Xì</h3>
@@ -2121,7 +2118,7 @@
                     </div>
 
                     <!-- 3. Phần thưởng -->
-                    <div class="card mb-8 adm-only">
+                    <div class="card mb-8">
                         <div class="card-header border-strong" style="border-bottom: 1px solid var(--border-strong);">
                             <h3 class="card-title"><i class="fa-solid fa-envelope-open-text text-danger"></i> Phần Thưởng &amp; Tỉ Lệ Lì Xì</h3>
                             <div class="flex items-center gap-2 flex-wrap">
@@ -2246,7 +2243,7 @@
                     </div>
 
                     <!-- Công tắc tổng + tóm tắt -->
-                    <div class="card mb-6 inv-master adm-only" id="inv-master">
+                    <div class="card mb-6 inv-master" id="inv-master">
                         <div class="inv-master-l">
                             <span class="inv-master-ico"><i class="fa-solid fa-handshake"></i></span>
                             <div>
@@ -2264,7 +2261,7 @@
                     </div>
 
                     <!-- Phần thưởng -->
-                    <div class="card mb-6 inv-tbl adm-only">
+                    <div class="card mb-6 inv-tbl">
                         <div class="inv-card-head">
                             <div>
                                 <h3 class="card-title text-lg m-0"><i class="fa-solid fa-gift text-primary"></i> Phần Thưởng Khi Nhập Mã</h3>
@@ -2292,7 +2289,7 @@
                     </div>
 
                     <!-- Xem trước -->
-                    <div class="card mb-6 inv-preview adm-only">
+                    <div class="card mb-6 inv-preview">
                         <h4 class="mb-4 flex items-center gap-2"><i class="fa-solid fa-eye text-info"></i> Thành viên sẽ nhận <small class="text-muted" style="font-weight:600;font-size:12px">(lúc này)</small></h4>
                         <div class="inv-pv-grid">
                             <div class="inv-pv"><span class="inv-pv-lbl">🙋 Người nhập mã</span><div class="inv-chips" id="inv-pv-invitee"></div></div>
@@ -2344,7 +2341,7 @@
                         </div>
                     </div>
 
-                    <div class="card mb-6 po-cfg adm-only">
+                    <div class="card mb-6 po-cfg">
                         <div class="po-cfg-l">
                             <span class="po-cfg-ico"><i class="fa-solid fa-building-columns"></i></span>
                             <div>
@@ -2358,7 +2355,7 @@
                         </div>
                     </div>
 
-                    <div class="card mb-6 pc-card adm-only" id="pc-card">
+                    <div class="card mb-6 pc-card" id="pc-card">
                         <div class="pc-top">
                             <div class="po-cfg-l">
                                 <span class="po-cfg-ico" style="color:#d97706;background:rgba(245,158,11,.15);"><i class="fa-solid fa-coins"></i></span>
@@ -2387,7 +2384,7 @@
                         </div>
                     </div>
 
-                    <div class="card mb-6 po-ref adm-only">
+                    <div class="card mb-6 po-ref">
                         <div class="po-ref-head">
                             <div>
                                 <h3 class="text-lg m-0"><i class="fa-solid fa-comment-dollar text-primary"></i> Nội dung chuyển khoản</h3>
@@ -2417,7 +2414,7 @@
                             ⛔ Tránh từ dễ bị ngân hàng giữ lệnh / hỏi lại: "CA CUOC", "DANH BAC", "THANG CUOC", "XO SO", "NAP TIEN GAME", "VAY", "NO".</p>
                     </div>
 
-                    <div class="card mb-6 pn-card adm-only" id="pn-card">
+                    <div class="card mb-6 pn-card" id="pn-card">
                         <div class="pn-head">
                             <span class="pn-ico">🤖</span>
                             <div style="flex: 1; min-width: 0;">
@@ -2497,7 +2494,7 @@
                         </div>
                     </div>
 
-                    <div class="card mb-6 inv-master adm-only" id="gift-master">
+                    <div class="card mb-6 inv-master" id="gift-master">
                         <div class="inv-master-l">
                             <span class="inv-master-ico"><i class="fa-solid fa-gift"></i></span>
                             <div>
@@ -2514,7 +2511,7 @@
                         </div>
                     </div>
 
-                    <div class="card mb-6 inv-tbl adm-only">
+                    <div class="card mb-6 inv-tbl">
                         <div class="inv-card-head">
                             <div>
                                 <h3 class="card-title text-lg m-0"><i class="fa-solid fa-box-open text-primary"></i> Loại Được Tặng</h3>
@@ -2524,7 +2521,7 @@
                         <div id="gift-types"></div>
                     </div>
 
-                    <div class="card mb-6 inv-tbl adm-only">
+                    <div class="card mb-6 inv-tbl">
                         <div class="inv-card-head">
                             <div>
                                 <h3 class="card-title text-lg m-0"><i class="fa-solid fa-sliders text-primary"></i> Giới Hạn &amp; Hẹn Giờ</h3>
@@ -2589,12 +2586,12 @@
                     </div>
 
                     <div class="sec-masters mb-6">
-                        <div class="card inv-master adm-only" id="sec-m-cheat">
+                        <div class="card inv-master" id="sec-m-cheat">
                             <div class="inv-master-l"><span class="inv-master-ico"><i class="fa-solid fa-shield-halved"></i></span>
                                 <div><h3 class="text-lg m-0">Chống gian lận</h3><p class="text-muted text-sm m-0" id="sec-m-cheat-sub">Phát hiện tool tự bấm, nhiều tài khoản, thao tác bất thường.</p></div></div>
                             <div class="flex items-center gap-2"><span class="font-bold text-sm" id="sec-cheat-st">—</span><label class="switch"><input type="checkbox" id="sec-cheat-on"><span class="slider"></span></label></div>
                         </div>
-                        <div class="card inv-master adm-only" id="sec-m-err">
+                        <div class="card inv-master" id="sec-m-err">
                             <div class="inv-master-l"><span class="inv-master-ico"><i class="fa-solid fa-bug"></i></span>
                                 <div><h3 class="text-lg m-0">Tự ghi lỗi hệ thống</h3><p class="text-muted text-sm m-0">Lỗi trang, lỗi lưu dữ liệu, file thiếu trên host từ máy thành viên.</p></div></div>
                             <div class="flex items-center gap-2"><span class="font-bold text-sm" id="sec-err-st">—</span><label class="switch"><input type="checkbox" id="sec-err-on"><span class="slider"></span></label></div>
@@ -2602,7 +2599,7 @@
                     </div>
 
 
-                    <div class="card mb-6 inv-tbl sec-prot adm-only" id="sec-prot">
+                    <div class="card mb-6 inv-tbl sec-prot" id="sec-prot">
                         <div class="inv-master" style="border-left-width: 4px; margin: 0 !important; border-radius: 0; box-shadow: none; border-top: 0; border-right: 0; border-bottom: 1px solid var(--border-strong);">
                             <div class="inv-master-l"><span class="inv-master-ico"><i class="fa-solid fa-code"></i></span>
                                 <div><h3 class="text-lg m-0">Bảo vệ mã nguồn</h3><p class="text-muted text-sm m-0" id="sec-prot-sub">Chặn Ctrl+U (xem mã trang), F12 và các phím mở công cụ nhà phát triển trên mọi trang thành viên.</p></div></div>
@@ -2626,7 +2623,7 @@
 
                     <div class="inv-stats mb-6" id="sec-stats"></div>
 
-                    <div class="card mb-6 inv-tbl adm-only">
+                    <div class="card mb-6 inv-tbl">
                         <div class="inv-card-head">
                             <div>
                                 <h3 class="card-title text-lg m-0"><i class="fa-solid fa-sliders text-primary"></i> Bộ Phát Hiện</h3>
@@ -2656,14 +2653,14 @@
                             <div class="sec-tabs" role="tablist">
                                 <button type="button" class="on" data-t="flags"><i class="fa-solid fa-triangle-exclamation"></i> Cảnh báo <span class="sec-badge" id="sec-b-flags">0</span></button>
                                 <button type="button" data-t="errors"><i class="fa-solid fa-bug"></i> Lỗi hệ thống <span class="sec-badge" id="sec-b-errors">0</span></button>
-                                <button type="button" data-t="devices" class="adm-only"><i class="fa-solid fa-mobile-screen-button"></i> Đa thiết bị <span class="sec-badge zero" id="sec-b-devices">0</span></button>
+                                <button type="button" data-t="devices"><i class="fa-solid fa-mobile-screen-button"></i> Đa thiết bị <span class="sec-badge zero" id="sec-b-devices">0</span></button>
                             </div>
                             <div class="sec-tools hidden" id="sec-tools-devices">
                                 <button class="btn btn-outline" onclick="SecAdmin.loadDevices()"><i class="fa-solid fa-rotate"></i> Tải lại</button>
                                 <input type="search" class="form-control inv-search" id="sec-d-q" placeholder="Tìm tài khoản...">
                             </div>
                             <div class="sec-tools" id="sec-tools-flags">
-                                <button class="btn btn-primary adm-only" id="sec-scan" onclick="SecAdmin.scan()"><i class="fa-solid fa-magnifying-glass-chart"></i> Quét dữ liệu ngay</button>
+                                <button class="btn btn-primary" id="sec-scan" onclick="SecAdmin.scan()"><i class="fa-solid fa-magnifying-glass-chart"></i> Quét dữ liệu ngay</button>
                                 <select class="form-control gift-sel" id="sec-f-sev"><option value="">Mọi mức độ</option><option value="high">🔴 Cao</option><option value="med">🟠 Trung bình</option><option value="low">🟡 Thấp</option></select>
                                 <select class="form-control gift-sel" id="sec-f-st"><option value="open">Chưa xử lý</option><option value="done">Đã xử lý</option><option value="">Tất cả</option></select>
                                 <input type="search" class="form-control inv-search" id="sec-f-q" placeholder="Tìm tên thành viên...">
@@ -2671,7 +2668,7 @@
                             <div class="sec-tools hidden" id="sec-tools-errors">
                                 <select class="form-control gift-sel" id="sec-e-st"><option value="open">Đang mở</option><option value="fixed">Đã sửa</option><option value="">Tất cả</option></select>
                                 <select class="form-control gift-sel" id="sec-e-kind"><option value="">Mọi loại</option><option value="js">Lỗi trang (JS)</option><option value="promise">Lỗi xử lý ngầm</option><option value="console">Lỗi đã bắt</option><option value="resource">File không tải được</option></select>
-                                <button class="btn btn-outline adm-only" onclick="SecAdmin.clearFixed()"><i class="fa-solid fa-broom"></i> Xóa lỗi đã sửa</button>
+                                <button class="btn btn-outline" onclick="SecAdmin.clearFixed()"><i class="fa-solid fa-broom"></i> Xóa lỗi đã sửa</button>
                                 <button class="btn btn-outline btn-report" onclick="QDReport.open('errors')"><i class="fa-solid fa-file-export"></i> Xuất</button>
                             </div>
                         </div>
@@ -2697,7 +2694,7 @@
                     </div>
 
                     <div class="nc-grid">
-                        <div class="card mb-0 adm-only" style="border-left: 4px solid #f97316; padding: 24px;">
+                        <div class="card mb-0" style="border-left: 4px solid #f97316; padding: 24px;">
                             <div class="flex justify-between items-center flex-wrap gap-4 mb-4">
                                 <h3 class="text-lg flex items-center gap-2 m-0"><i class="fa-solid fa-sliders" style="color: #f97316;"></i> Cấu Hình Sân</h3>
                                 <div class="flex items-center gap-2">
@@ -2739,15 +2736,15 @@
                             </div>
                             <datalist id="nc-users"></datalist>
                             <div class="text-sm mt-2" id="nc-g-info"></div>
-                            <label class="form-label mt-6 adm-only">Tặng tất cả thành viên (trừ tài khoản đang bị khóa)</label>
-                            <div class="nc-gift adm-only">
+                            <label class="form-label mt-6">Tặng tất cả thành viên (trừ tài khoản đang bị khóa)</label>
+                            <div class="nc-gift">
                                 <input type="number" id="nc-g-alln" class="form-control" value="3" min="1" step="1" aria-label="Số lượt mỗi người">
                                 <button class="btn btn-warning" id="nc-g-all" style="grid-column: span 2;"><i class="fa-solid fa-users mr-2"></i> Tặng Tất Cả</button>
                             </div>
                         </div>
                     </div>
 
-                    <div class="card mb-0 mt-6 adm-only" style="border-left: 4px solid #eab308; padding: 24px;">
+                    <div class="card mb-0 mt-6" style="border-left: 4px solid #eab308; padding: 24px;">
                         <div class="flex justify-between items-center flex-wrap gap-4 mb-2">
                             <h3 class="text-lg flex items-center gap-2 m-0"><i class="fa-solid fa-store" style="color: #eab308;"></i> Gói Đổi Lượt Ném (cửa hàng trong sân)</h3>
                             <div class="flex items-center gap-2">
@@ -2808,7 +2805,7 @@
                         </button>
                     </div>
 
-                    <div class="card mb-8 adm-only" style="border-left: 4px solid var(--brand-primary); padding: 24px;">
+                    <div class="card mb-8" style="border-left: 4px solid var(--brand-primary); padding: 24px;">
                         <div class="flex justify-between items-start flex-wrap gap-6">
                             <div class="max-w-md">
                                 <h3 class="text-lg mb-2 flex items-center gap-2"><i class="fa-solid fa-user-clock text-primary"></i> Cấu hình Khóa & Mở tự động</h3>
@@ -2855,7 +2852,7 @@
                                 <p class="text-xs text-muted mb-4">* Nhập 0 để vô hiệu hóa tính năng tự động mở / mở tạm thời / hết phiên. Còn 60 giây trước khi hết phiên, thành viên được nhắc "chạm để tiếp tục".</p>
                                 <div class="flex justify-between items-center flex-wrap gap-3">
                                     <div class="flex-col" style="gap:2px">
-                                        <button type="button" class="btn btn-outline adm-only" id="btn-kick-all" style="color: var(--color-danger); border-color: rgba(190, 18, 60, 0.45);" onclick="AdminActions.kickAll(this)"><i class="fa-solid fa-people-arrows mr-2"></i> Đăng xuất toàn bộ thành viên</button>
+                                        <button type="button" class="btn btn-outline" id="btn-kick-all" style="color: var(--color-danger); border-color: rgba(190, 18, 60, 0.45);" onclick="AdminActions.kickAll(this)"><i class="fa-solid fa-people-arrows mr-2"></i> Đăng xuất toàn bộ thành viên</button>
                                         <span class="text-xs text-muted" id="kick-all-last"></span>
                                     </div>
                                     <button class="btn btn-primary" onclick="AdminActions.saveAccountConfig()"><i class="fa-solid fa-save mr-2"></i> Lưu Cấu Hình</button>
@@ -2893,7 +2890,7 @@
                             <p class="text-muted">Dán link YouTube hoặc TikTok — thành viên xem ngay ở thẻ 🎬 Video. Thành viên cũng tự chia sẻ được (tối đa 3 video/ngày), mọi lượt đều ghi ở Lịch sử chia sẻ bên dưới.</p>
                         </div>
                     </div>
-                    <div class="card mb-6 adm-only" id="vma-card" style="padding: 20px 24px;">
+                    <div class="card mb-6" id="vma-card" style="padding: 20px 24px;">
                         <div class="flex justify-between items-center flex-wrap gap-3">
                             <h3 class="text-lg m-0 flex items-center gap-2"><i class="fa-solid fa-film" style="color: #ef4444;"></i> Tin nhắn video (trong chat)</h3>
                             <label class="switch" title="Bật / tắt gửi video trong chat"><input type="checkbox" id="vma-on" onchange="QDVMsgAdmin.save()"><span class="slider"></span></label>
@@ -3079,7 +3076,7 @@
                         <div class="flex justify-between items-center flex-wrap gap-2"><h3 class="text-lg m-0 flex items-center gap-2"><i class="fa-solid fa-server" style="color: #8b5cf6;"></i> Máy chủ trung chuyển tháng này</h3><a class="text-sm" href="https://www.expressturn.com/" target="_blank" rel="noopener" style="color: var(--brand-primary)">Số chính xác: trang ExpressTURN ↗</a></div>
                         <div id="qcl-turn-body" class="mt-3 text-sm text-muted">Đang tính…</div>
                     </div>
-                    <div class="card mb-6 adm-only" id="gca-card" style="padding: 20px 24px;">
+                    <div class="card mb-6" id="gca-card" style="padding: 20px 24px;">
                         <div class="flex justify-between items-center flex-wrap gap-3">
                             <h3 class="text-lg m-0 flex items-center gap-2"><i class="fa-solid fa-users" style="color: #22c55e;"></i> Gọi nhóm</h3>
                             <label class="switch" title="Bật / tắt gọi nhóm"><input type="checkbox" id="gca-on" onchange="QDGCallAdmin.save()"><span class="slider"></span></label>
@@ -3093,7 +3090,7 @@
                         </div>
                         <div class="mt-4"><b class="text-sm">Đang diễn ra</b><div id="gca-live" class="mt-2 text-sm text-muted">Không có cuộc gọi nhóm nào.</div></div>
                     </div>
-                    <div class="card adm-only" id="qcall-card" style="padding: 20px 24px;">
+                    <div class="card" id="qcall-card" style="padding: 20px 24px;">
                         <h3 class="text-lg m-0 mb-2 flex items-center gap-2"><i class="fa-solid fa-phone" style="color: #22c55e;"></i> Máy chủ trung chuyển cuộc gọi (TURN)</h3>
                         <p class="text-muted text-sm mb-3">Khi 2 máy không nối thẳng được (hay gặp với 4G), cuộc gọi đi qua máy chủ này. Đăng ký miễn phí tại <a href="https://www.expressturn.com/signup" target="_blank" rel="noopener" style="color: var(--brand-primary)">expressturn.com</a> (1 TB/tháng), rồi chép 3 thông tin trong trang quản lý vào đây.</p>
                         <div class="qcall-grid">
@@ -3117,7 +3114,7 @@
                         <input id="qcl-q" class="form-control mb-3" placeholder="Tìm theo tên người gọi / người nhận…" autocomplete="off">
                         <div class="table-container"><table class="vsh-log"><thead><tr><th>Thời gian</th><th>Người gọi → Người nhận</th><th>Loại</th><th>Kết quả</th><th>Kết nối</th><th>Dung lượng</th></tr></thead><tbody id="qcl-list"><tr><td colspan="6" class="text-muted">Đang tải…</td></tr></tbody></table></div>
                     </div>
-                    <div class="card adm-only" style="padding: 20px 24px; margin-top: 24px;" id="qgd-card">
+                    <div class="card" style="padding: 20px 24px; margin-top: 24px;" id="qgd-card">
                         <div class="flex justify-between items-center flex-wrap gap-3 mb-3">
                             <h3 class="text-lg m-0 flex items-center gap-2"><i class="fa-solid fa-robot" style="color: #38bdf8;"></i> Bot kiểm soát cuộc gọi</h3>
                             <label class="qgd-sw"><input type="checkbox" id="qgd-on" checked> <span>Bot đang bật</span></label>
@@ -3189,7 +3186,7 @@
                         <div class="card pushn-stat pushn-stat-srv"><span class="pushn-k">🖥️ Máy chủ gửi</span><div id="pushn-srv" class="text-sm" style="line-height: 1.45;">Đang kiểm tra…</div></div>
                     </div>
 
-                    <div class="card mb-8 adm-only" style="padding: 20px 24px;">
+                    <div class="card mb-8" style="padding: 20px 24px;">
                         <h3 class="text-lg m-0 flex items-center gap-2"><i class="fa-solid fa-comments" style="color: #3b82f6;"></i> Tự báo tin nhắn lên điện thoại</h3>
                         <p class="text-muted text-sm mt-2 mb-3">Máy chủ tự gửi thông báo khi có tin nhắn mới, kể cả khi người nhận đã tắt app. Đang mở app thì app tự báo như cũ.</p>
                         <div class="pushn-sw">
@@ -3283,7 +3280,7 @@
                         <button type="button" class="btn btn-warning" id="rb-now" onclick="RBAdmin.sendNow(this)"><i class="fa-solid fa-paper-plane mr-2"></i> Gửi báo cáo ngay</button>
                     </div>
 
-                    <div class="card mb-8 rb-status adm-only" id="rb-status" style="padding: 24px;">
+                    <div class="card mb-8 rb-status" id="rb-status" style="padding: 24px;">
                         <div class="flex justify-between items-start flex-wrap gap-6">
                             <div style="flex: 1 1 320px; min-width: 0;">
                                 <h3 class="text-lg mb-2 flex items-center gap-2"><i class="fa-solid fa-robot" style="color:#f59e0b"></i> Bật / tắt gửi theo lịch</h3>
@@ -3303,7 +3300,7 @@
                     <div class="rb-cols">
                         <div class="rb-col">
                             <!-- NGÀY GIỜ -->
-                            <div class="card rb-card adm-only" style="border-left: 4px solid #f59e0b;">
+                            <div class="card rb-card" style="border-left: 4px solid #f59e0b;">
                                 <h3 class="text-lg m-0 flex items-center gap-2"><i class="fa-solid fa-calendar-days" style="color:#f59e0b"></i> Ngày giờ báo cáo</h3>
                                 <p class="text-muted text-sm mt-2 mb-4">Theo giờ Việt Nam. Mỗi ngày được chọn sẽ gửi ở tất cả các mốc giờ. Lịch mới chỉ áp dụng cho các mốc từ lúc lưu (không gửi bù mốc đã qua).</p>
 
@@ -3355,7 +3352,7 @@
                             </div>
 
                             <!-- NỘI DUNG -->
-                            <div class="card rb-card adm-only" style="border-left: 4px solid var(--brand-primary);">
+                            <div class="card rb-card" style="border-left: 4px solid var(--brand-primary);">
                                 <h3 class="text-lg m-0 flex items-center gap-2"><i class="fa-solid fa-pen-to-square" style="color: var(--brand-primary);"></i> Nội dung báo cáo</h3>
                                 <p class="text-muted text-sm mt-2 mb-4">Bật / tắt mục nào, sửa chữ nào là khung <b>Xem trước</b> đổi theo ngay.</p>
 
@@ -3484,7 +3481,7 @@
                     </div>
 
                     <!-- Soạn quà -->
-                    <div class="card mb-8 gf-editor adm-only" id="gf-editor" style="display: none;">
+                    <div class="card mb-8 gf-editor" id="gf-editor" style="display: none;">
                         <div class="flex items-center justify-between gap-3 flex-wrap mb-2">
                             <h3 class="text-lg m-0 flex items-center gap-2"><span style="font-size: 22px;">🎁</span> <span id="gf-ed-title">Tạo quà mới</span></h3>
                             <button type="button" class="btn btn-outline" onclick="SysGiftAdmin.cancel()">Đóng</button>
@@ -3643,7 +3640,7 @@
     <script id="qd-lucky-reward" src="u/05-qd-lucky-reward.js?v=cdc417a0"></script>
 
     <script src="u/06-lucky-schedule.js?v=80361552"></script>
-    <script src="a/04-app-core.js?v=025691da"></script>
+    <script src="a/04-app-core.js?v=8cdcf07a"></script>
     <script id="qd-admin-layout-js" src="a/05-qd-admin-layout.js?v=b0c7d3ad"></script>
     <!-- ===== BÁO MẤT KẾT NỐI INTERNET (dùng chung mọi trang) ===== -->
     <div id="qd-net" class="qd-net" role="alert" aria-live="assertive" hidden>
@@ -3776,7 +3773,7 @@
          - Xem trước: số liệu tóm tắt, biểu đồ theo ngày, xếp hạng thành viên, phân bổ, 6 dòng đầu
          - Tải: Excel (.xls có tiêu đề, tóm tắt, bảng màu) · CSV (dữ liệu thô) · In / Lưu PDF (trang báo cáo A4)
          - Quản lý chỉ thấy nguồn thuộc mục được cấp quyền -->
-    <script id="qd-report-js" src="a/18-qd-report.js?v=9877ce0c"></script>
+    <script id="qd-report-js" src="a/18-qd-report.js?v=05d277bc"></script>
     <!-- ===== QD GUIDE: tạo file "Cẩm nang Tân Binh" giới thiệu hệ thống cho người mới =====
          QDGuide.open()  - mở từ: Tổng quan (nút nhanh + thẻ "Hướng dẫn tân binh"), trang Phê duyệt tài khoản
          - Số liệu đọc TRỰC TIẾP từ settings/* (giờ điểm danh, thưởng, giá Trạm Quy Đổi, giờ Kéo Búa Bao...) lúc tạo file
@@ -3866,9 +3863,9 @@
             <div class="qk-list" id="qk-list"></div>
         </div>
     </div>
-    <script id="qk-js" src="a/35-qk.js?v=c940c0ca"></script>
+    <script id="qk-js" src="a/35-qk.js?v=234b721c"></script>
     <script id="qdv-dash-js" src="a/36-qdv-dash.js?v=16cc5b8a"></script>
-    <script id="qd-roles-js" src="a/37-qd-roles.js?v=d5973f08"></script>
+    <script id="qd-roles-js" src="a/37-qd-roles.js?v=7c8234d0"></script>
     <script id="qvps-js" src="a/38-qvps.js?v=4db2f61b"></script>
     <script id="vma-js" src="a/39-vmsg-admin.js?v=638a5412"></script>
     <script id="rga-js" src="a/40-regid-admin.js?v=7a4ff913"></script>

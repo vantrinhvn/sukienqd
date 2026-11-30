@@ -79,15 +79,15 @@
             return [
                 { k: 'locked', v: 'accounts', e: '🔒', t: 'Tài khoản bị khóa', s: LOCK.length ? idle + ' quá giờ' + (req ? ' · ' + req + ' xin mở' : '') : 'Không có ai bị khóa', n: LOCK.length, tone: '#f59e0b', act: function () { openDrawer(idle ? 'idle' : 'all'); } },
                 (function () { var c = $('rga-count'), n = c && c.style.display !== 'none' ? +c.textContent || 0 : 0; return { k: 'regid', v: 'registration', e: '🆔', t: 'Duyệt ID game', s: n ? n + ' đơn chờ duyệt' : 'Không có đơn chờ', n: n, tone: '#eab308', act: function () { go('registration', 'rga-tabs'); } }; })(),
-                { adm: 1, k: 'reg', v: 'registration', e: '⏰', t: 'Thời gian đăng ký', s: regText(), tone: '#eab308', act: function () { go('registration', 'cfg-reg-toggle'); } },
+                { k: 'reg', v: 'registration', e: '⏰', t: 'Thời gian đăng ký', s: regText(), tone: '#eab308', act: function () { go('registration', 'cfg-reg-toggle'); } },
                 { k: 'blocks', v: 'calls', e: '🚫', t: 'Thành viên chặn nhau', s: N.blocks ? N.blocks + ' lượt chặn' : 'Không ai chặn ai', n: N.blocks, tone: '#ef4444', act: function () { go('calls', 'qbl-card'); } },
                 { k: 'cban', v: 'calls', e: '📵', t: 'Đang bị khóa gọi', s: CBAN.length ? CBAN.length + ' thành viên' : 'Không có', n: CBAN.length, tone: '#a855f7', act: function () { openDrawer('call'); } },
                 { k: 'reports', v: 'calls', e: '🚩', t: 'Báo cáo khi gọi', s: N.reports ? N.reports + ' chờ xử lý' : 'Không có báo cáo mới', n: N.reports, tone: '#ef4444', act: function () { go('calls', 'qrp-card'); } },
                 { k: 'pend', v: 'approvals', e: '🧾', t: 'Phê duyệt tài khoản', s: pend ? pend + ' chờ duyệt' : 'Không có đơn chờ', n: pend, tone: '#6366f1', act: function () { go('approvals'); } },
-                { adm: 1, k: 'idlecfg', v: 'accounts', e: '⏱️', t: 'Tự khóa khi không hoạt động', s: (CFG.inactivityMinutes !== undefined ? +CFG.inactivityMinutes : 1440) ? 'Sau ' + hrs(CFG.inactivityMinutes !== undefined ? +CFG.inactivityMinutes : 1440) + ' không vào' : 'Đang tắt', tone: '#38bdf8', act: function () { go('accounts', 'cfg-acc-inactivity'); } },
+                { k: 'idlecfg', v: 'accounts', e: '⏱️', t: 'Tự khóa khi không hoạt động', s: (CFG.inactivityMinutes !== undefined ? +CFG.inactivityMinutes : 1440) ? 'Sau ' + hrs(CFG.inactivityMinutes !== undefined ? +CFG.inactivityMinutes : 1440) + ' không vào' : 'Đang tắt', tone: '#38bdf8', act: function () { go('accounts', 'cfg-acc-inactivity'); } },
                 window.QD_BACKEND === 'vps' ? { k: 'vps', v: 'vps', e: '🖥️', t: 'Máy chủ VPS', s: window.__vpsBrief || 'CPU · RAM · ổ đĩa · sao lưu', tone: '#06b6d4', act: function () { go('vps'); } } : null,
-                { adm: 1, k: 'bot', v: 'calls', e: '🤖', t: 'Bot kiểm soát cuộc gọi', s: 'Ngưỡng & nhật ký bot', tone: '#38bdf8', act: function () { go('calls', 'qgd-card'); } }
-            ].filter(function (x) { return x && allowed(x.v) && !(x.adm && d.documentElement.classList.contains('role-manager')); });   // Quản lý: bỏ ô dẫn tới phần cấu hình
+                { k: 'bot', v: 'calls', e: '🤖', t: 'Bot kiểm soát cuộc gọi', s: 'Ngưỡng & nhật ký bot', tone: '#38bdf8', act: function () { go('calls', 'qgd-card'); } }
+            ].filter(function (x) { return x && allowed(x.v); });
         }
         function hrs(m) { m = +m || 0; return m >= 1440 && m % 1440 === 0 ? (m / 1440) + ' ngày' : m >= 60 ? Math.round(m / 6) / 10 + ' giờ' : m + ' phút'; }
         var TT = [];

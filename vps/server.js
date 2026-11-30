@@ -18,7 +18,7 @@ const { DatabaseSync } = require('node:sqlite');
 const PORT = +process.env.PORT || 8787;
 const DATA = process.env.DATA || path.join(__dirname, 'data');
 const BK = path.join(DATA, 'backup');
-const VER = 'qd-vps-30';
+const VER = 'qd-vps-31';
 const SRC_URL = 'https://raw.githubusercontent.com/vantrinhvn/sukienqd/main/vps/server.js';
 fs.mkdirSync(BK, { recursive: true });
 
@@ -200,18 +200,11 @@ function simAccount(w, cur, now) {   // tài khoản sau khi ghi (null = bị x�
   if (!cur) return null;
   const d = JSON.parse(JSON.stringify(cur.d)); for (const k of Object.keys(w.data || {})) setPath(d, k, w.data[k], now); return d;
 }
-/* Quản lý: dùng được mọi chức năng nhưng chỉ thao tác cơ bản (duyệt, xử lý đơn, chạy sự kiện, đăng bài, trả thưởng...).
-   Cấu hình hệ thống (settings/*: bật / tắt tính năng, lịch, giá, bảng thưởng, bảo mật, máy chủ...) chỉ Quản trị viên.
-   Ngoại lệ là các bản ghi vận hành: quay số trực tiếp, kết quả quay, sơ đồ giải đấu, Cẩm nang, danh sách video chia sẻ. */
-const MGR_SETTINGS = new Set(['lucky_live', 'lucky_number_result', 'tournament_bracket', 'tournament_bracket_double', 'guide_config', 'video_share']);
-const MGR_DENY = new Set(['regid_auto', 'gifts', 'point_shop_stock']);   // cấu hình tự kiểm tra quân đoàn, tạo quà toàn hệ thống, kho đổi lượt
-const MGR_MSG = 'Quyền Quản lý chỉ làm thao tác cơ bản — phần cấu hình này chỉ Quản trị viên chỉnh';
 function checkStaffWrites(conn, writes) {
   if (conn.local) return;
   const now = Date.now();
   for (const w of writes) {
     const { col: c, id } = splitPath(w.path);
-    if (conn.role !== 'admin' && ((c === 'settings' && !MGR_SETTINGS.has(id)) || MGR_DENY.has(c))) throw err('permission-denied', MGR_MSG);
     if (c !== 'accounts') continue;
     const cur = (COLS.get(c) || new Map()).get(id), b = cur ? cur.d : null, a = simAccount(w, cur, now);
     const self = !!(b && b.user === conn.u);
@@ -785,7 +778,7 @@ async function selfUpdate() {
 /* ---------------------------------- XỬ LÝ YÊU CẦU QUA WEBSOCKET ---------------------------------- */
 const RATE = 600, DONE = new Map();
 async function admin(conn, m) {
-  if (m.fn === 'regTest' || m.fn === 'regCheck' || (m.fn === 'regSweep' && isAdmin(conn))) {   // tự kiểm tra quân đoàn: Quản lý tra từng đơn được; tra lại cả loạt chỉ Quản trị viên
+  if (m.fn === 'regTest' || m.fn === 'regCheck' || m.fn === 'regSweep') {   // tự kiểm tra quân đoàn: Quản lý cũng dùng được
     if (!isStaff(conn)) throw err('permission-denied', 'Chỉ Ban Quản Trị dùng được');
     return regAdmin(conn, m);
   }
@@ -2255,7 +2248,7 @@ function ffStaff(title, body, now) {   // báo Admin + Quản lý (có quyền �
   const W = [];
   for (const [, a] of COLS.get('accounts') || new Map()) {
     const d = a.d || {}; if (!d.user || d.locked === true || W.length >= 20) continue;
-    const can = d.role === 'admin' || d.role === 'manager' || d.owner === true;
+    const can = d.role === 'admin' || d.owner === true || (d.role === 'manager' && (!Array.isArray(d.permissions) || d.permissions.includes('registration')));
     if (can) W.push({ op: 'set', path: 'push_broadcast/' + actId(), data: { title, body, image: '', target: d.user, status: 'pending', createdAt: now, by: 'vps', kind: 'regid_staff', act: 'regid_admin' } });
   }
   return W;
