@@ -78,6 +78,9 @@
         .hb { min-width: 36px; height: 36px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; font-size: 14px; font-weight: 900; color: #5e2e0e;
             background: #f3d999; box-shadow: 0 -2px 0 #5e2e0e, 0 2px 0 #5e2e0e, -2px 0 0 #5e2e0e, 2px 0 0 #5e2e0e, inset 0 2px 0 #fff3c4, inset 0 -3px 0 #c98a3a; }
         .hb:active { transform: translateY(2px); }
+        .hb[hidden] { display: none; }
+        html.v-small .me-chip { max-width: calc(var(--W) - 292px); }
+        html.v-small .hb-row { gap: 5px; } html.v-small .hb { min-width: 34px; padding: 0 7px; }
         .hb.red { color: #fff3c4; background: #b3261e; box-shadow: 0 -2px 0 #4a0a06, 0 2px 0 #4a0a06, -2px 0 0 #4a0a06, 2px 0 0 #4a0a06, inset 0 2px 0 #e0514a, inset 0 -3px 0 #7a1410; }
 
         /* ---------- Nút di chuyển ◀ ▶ (góc trái dưới, giữ để đi) ---------- */
@@ -450,6 +453,7 @@ html.qd-lite .qd-fx { display: none !important; }
             <button type="button" class="hb" id="hb-people" title="Người trong làng"><i class="fa-solid fa-users"></i> <span id="hb-people-n">0</span></button>
             <button type="button" class="hb" id="hb-map" title="Bản đồ · dịch chuyển"><i class="fa-solid fa-map-location-dot"></i><span class="t"> Bản đồ</span></button>
             <button type="button" class="hb" id="hb-dress" title="Đổi trang phục"><i class="fa-solid fa-shirt"></i></button>
+            <button type="button" class="hb" id="hb-rot" hidden></button>
             <button type="button" class="hb" id="hb-sfx" title="Bật / tắt tiếng"></button>
             <button type="button" class="hb red" id="hb-exit" title="Thoát về màn hình chính"><i class="fa-solid fa-right-from-bracket"></i><span class="t"> Thoát</span></button>
         </div>
@@ -1593,6 +1597,7 @@ html.qd-lite .qd-fx { display: none !important; }
             html.style.setProperty('--W', w + 'px'); html.style.setProperty('--H', h + 'px');
             html.classList.toggle('v-tall', h > w && h >= 700); html.classList.toggle('v-land', w > h && h < 560);
             html.classList.toggle('v-small', w <= 520); html.classList.toggle('v-narrow', w <= 360);
+            var hr = $('hb-rot'); if (hr) { hr.hidden = !isPhone(); var toDoc = ROT || (iw > ih && !ROT_OFF); hr.title = toDoc ? 'Chuyển sang màn hình dọc' : 'Chuyển sang màn hình ngang'; hr.innerHTML = '<i class="fa-solid fa-mobile-screen-button' + (toDoc ? '' : ' fa-rotate-90') + '"></i><span class="t"> ' + (toDoc ? 'Dọc' : 'Ngang') + '</span>'; }
             var rb = $('qi-rot'); if (rb) { rb.hidden = !(isPhone() && ih > iw); rb.innerHTML = ROT_OFF ? '<i class="fa-solid fa-mobile-screen"></i> Chơi màn hình ngang' : '<i class="fa-solid fa-mobile-screen"></i> Chơi màn hình dọc'; }
             return { w: w, h: h };
         }
@@ -2146,10 +2151,14 @@ html.qd-lite .qd-fx { display: none !important; }
             if (me.el) me.el.hidden = true; $('clog').innerHTML = '';
         }
         $('qi-go').addEventListener('click', enter);
-        $('qi-rot').addEventListener('click', function () {
+        function toggleRot() {   // đổi màn hình dọc <-> ngang (màn hình tạo nhân vật + thanh công cụ khi đang chơi)
             sfx('blip'); ROT_OFF = !ROT_OFF; try { localStorage.setItem('qd_lang_rot', ROT_OFF ? 'doc' : 'ngang'); } catch (e) {}
-            if (!ROT_OFF) lockLandscape(); layout(); drawLogo();
-        });
+            if (ROT_OFF) { try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {} }
+            else lockLandscape();
+            layout(); drawLogo(); setTimeout(function () { layout(); drawLogo(); }, 350);   // chờ máy xoay xong
+        }
+        $('qi-rot').addEventListener('click', toggleRot);
+        $('hb-rot').addEventListener('click', toggleRot);
         d.addEventListener('keydown', function (e) {
             if (!I.on || entering || e.key !== 'Enter') return;
             var t = e.target; if (t && t.closest && t.closest('button, a, input') && t !== $('qi-go')) return;
