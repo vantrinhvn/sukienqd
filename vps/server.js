@@ -18,7 +18,7 @@ const { DatabaseSync } = require('node:sqlite');
 const PORT = +process.env.PORT || 8787;
 const DATA = process.env.DATA || path.join(__dirname, 'data');
 const BK = path.join(DATA, 'backup');
-const VER = 'qd-vps-32';
+const VER = 'qd-vps-33';
 const SRC_URL = 'https://raw.githubusercontent.com/vantrinhvn/sukienqd/main/vps/server.js';
 fs.mkdirSync(BK, { recursive: true });
 
@@ -2386,9 +2386,9 @@ async function regAdmin(conn, m) {
    Rời trang / mất kết nối 4 giây / im lặng quá 75 giây -> tự rời làng. */
 const LANG_W = 2400, LANG_SAY = 90, LANG_IDLE = 75000;
 const LANG_LOOK = { skin: 4, hair: 6, hairC: 6, shirt: 8, pants: 6, hat: 5 };
-const LANG_EMO = new Set(['wave', 'lixi', 'firework', 'love', 'laugh', 'bow']);
+const LANG_EMO = new Set(['wave', 'lixi', 'firework', 'love', 'laugh', 'bow', 'jump']);   // jump: nhảy (không hiện biểu tượng)
 const LANG_RL = new Map();   // giới hạn tần suất theo người: m = lần đi, s = lần nói, e = biểu cảm, w/n = số câu trong 10 giây
-function langRl(u) { let r = LANG_RL.get(u); if (!r) { r = { m: 0, s: 0, e: 0, w: 0, n: 0 }; LANG_RL.set(u, r); } return r; }
+function langRl(u) { let r = LANG_RL.get(u); if (!r) { r = { m: 0, s: 0, e: 0, j: 0, w: 0, n: 0 }; LANG_RL.set(u, r); } return r; }
 function langLook(l) { const o = {}; l = l && typeof l === 'object' ? l : {}; for (const k of Object.keys(LANG_LOOK)) { const v = Math.floor(+l[k]); o[k] = v >= 0 && v < LANG_LOOK[k] ? v : 0; } return o; }
 function langX(v, def) { v = +v; return isFinite(v) ? Math.max(0, Math.min(LANG_W, Math.round(v))) : def; }
 function langMe(conn) { const me = actMe(conn); conn.lang = true; return me.d.user; }
@@ -2419,8 +2419,9 @@ function actLangSay(conn, a) {
 function actLangEmo(conn, a) {
   const u = langMe(conn); langDoc(u); const now = Date.now(), r = langRl(u), e = String(a.e || '');
   if (!LANG_EMO.has(e)) throw err('invalid-argument', 'BAD');
-  if (now - r.e < 900) throw err('resource-exhausted', 'FAST');
-  r.e = now; langPut(u, { emo: e, emoAt: now, at: now });
+  const k = e === 'jump' ? 'j' : 'e';   // nhảy được dồn dập hơn biểu cảm
+  if (now - r[k] < (k === 'j' ? 450 : 900)) throw err('resource-exhausted', 'FAST');
+  r[k] = now; langPut(u, { emo: e, emoAt: now, at: now });
   return { now };
 }
 function actLangLook(conn, a) { const u = langMe(conn); langDoc(u); langPut(u, { look: langLook(a.look), at: Date.now() }); return {}; }
