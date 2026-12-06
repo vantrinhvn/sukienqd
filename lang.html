@@ -80,6 +80,24 @@
         .hb:active { transform: translateY(2px); }
         .hb.red { color: #fff3c4; background: #b3261e; box-shadow: 0 -2px 0 #4a0a06, 0 2px 0 #4a0a06, -2px 0 0 #4a0a06, 2px 0 0 #4a0a06, inset 0 2px 0 #e0514a, inset 0 -3px 0 #7a1410; }
 
+        /* ---------- Nút di chuyển ◀ ▶ (góc trái dưới, giữ để đi) ---------- */
+        .mpad { display: none; position: fixed; z-index: 21; left: max(12px, var(--sl)); bottom: max(12px, var(--sb)); gap: 10px; touch-action: none; }
+        body.lang-play .mpad { display: flex; }
+        .mpad button { position: relative; width: 66px; height: 66px; touch-action: none; -webkit-touch-callout: none; background: rgba(243, 217, 153, .92);
+            box-shadow: 0 -3px 0 #5e2e0e, 0 3px 0 #5e2e0e, -3px 0 0 #5e2e0e, 3px 0 0 #5e2e0e, inset 0 3px 0 #fff3c4, inset 0 -5px 0 #c98a3a, 0 8px 0 -1px rgba(40, 16, 0, .45); }
+        .mpad button i { position: absolute; left: 50%; top: 50%; width: 0; height: 0; margin: -13px 0 0 -9px; border: 13px solid transparent; border-left: 18px solid #5e2e0e; border-right: 0; filter: drop-shadow(2px 2px 0 rgba(255, 243, 196, .8)); }
+        .mpad button[data-mv="-1"] i { margin-left: -9px; border-left: 0; border-right: 18px solid #5e2e0e; filter: drop-shadow(-2px 2px 0 rgba(255, 243, 196, .8)); }
+        .mpad button.on { transform: translateY(4px); background: #f2b705; box-shadow: 0 -3px 0 #5e2e0e, 0 3px 0 #5e2e0e, -3px 0 0 #5e2e0e, 3px 0 0 #5e2e0e, inset 0 3px 0 #ffe36e, inset 0 -3px 0 #b07d00; }
+        .mpad button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+        body.lang-play .cbar { padding-left: calc(max(12px, var(--sl)) + 154px); }
+        html.v-small body.lang-play .cbar { padding-left: max(10px, var(--sl)); }
+        html.v-small .mpad { bottom: calc(max(10px, var(--sb)) + 62px); }
+        html.v-small .mpad button { width: 60px; height: 60px; }
+        html.v-small .emo-tray { bottom: calc(max(10px, var(--sb)) + 136px); }
+        html.qi-enter .mpad { animation: qiRise .5s steps(5) .3s both; }
+        body.lang-play .emo-tray { left: calc(max(12px, var(--sl)) + 154px); }
+        html.v-small body.lang-play .emo-tray { left: max(10px, var(--sl)); }
+
         /* ---------- Chat dưới cùng ---------- */
         .cbar { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; gap: 7px; align-items: center;
             padding: 8px max(10px, var(--sr)) max(10px, var(--sb)) max(10px, var(--sl)); background: linear-gradient(rgba(30, 14, 4, 0), rgba(30, 14, 4, .55)); }
@@ -438,6 +456,10 @@ html.qd-lite .qd-fx { display: none !important; }
     </header>
     <div class="clog" id="clog" title="Xem toàn bộ tin nhắn"></div>
     <div class="emo-tray" id="emo-tray"></div>
+    <div class="mpad" id="mpad" role="group" aria-label="Nút di chuyển">
+        <button type="button" data-mv="-1" aria-label="Giữ để đi sang trái"><i></i></button>
+        <button type="button" data-mv="1" aria-label="Giữ để đi sang phải"><i></i></button>
+    </div>
     <div class="cbar">
         <button type="button" class="hb" id="emo-btn" title="Biểu cảm" aria-label="Biểu cảm"><i class="fa-regular fa-face-smile"></i></button>
         <form id="chat-f" autocomplete="off"><input id="chat-in" type="text" maxlength="90" placeholder="Nói gì đó với cả làng..." enterkeyhint="send" aria-label="Tin nhắn"><button type="submit" class="hb send" aria-label="Gửi"><i class="fa-solid fa-paper-plane"></i></button></form>
@@ -1873,6 +1895,20 @@ html.qd-lite .qd-fx { display: none !important; }
             }
             MARK = { x: Math.max(6, Math.min(WW - 6, wx)), l: 0.9 }; PEND = null; walkTo(wx);
         });
+        /* ---------- Giữ để đi (nút ◀ ▶ trên màn hình + phím ← → / A D) ---------- */
+        var HOLD = 0;
+        function hold(k) { if (!I.play || !k || HOLD === k) return; HOLD = k; PEND = null; MARK = null; walkTo(k < 0 ? 6 : WW - 6); padUI(); }
+        function release(k) { if (!k || HOLD !== k) return; HOLD = 0; walkTo(posOf(me, Date.now())); padUI(); }
+        function padUI() { Array.prototype.forEach.call(d.querySelectorAll('#mpad [data-mv]'), function (b) { b.classList.toggle('on', +b.getAttribute('data-mv') === HOLD); }); }
+        Array.prototype.forEach.call(d.querySelectorAll('#mpad [data-mv]'), function (b) {
+            var k = +b.getAttribute('data-mv');
+            b.addEventListener('pointerdown', function (e) { e.preventDefault(); audio(); try { b.setPointerCapture(e.pointerId); } catch (er) {} if ($('chat-in') === d.activeElement) $('chat-in').blur(); $('emo-tray').classList.remove('on'); hold(k); });
+            ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(function (ev) { b.addEventListener(ev, function () { release(k); }); });
+            b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+            b.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); hold(k); } });
+            b.addEventListener('keyup', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.stopPropagation(); release(k); } });
+        });
+        W.addEventListener('blur', function () { if (HOLD) release(HOLD); });
         var KEYS = {};
         d.addEventListener('keydown', function (e) {
             if (!I.play) return;
@@ -1881,11 +1917,11 @@ html.qd-lite .qd-fx { display: none !important; }
             if (e.key === 'Escape') return closeSheet();
             if (e.key === 'Enter') { e.preventDefault(); $('chat-in').focus(); return; }
             var k = e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A' ? -1 : e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D' ? 1 : 0;
-            if (!k || KEYS[k]) return; KEYS[k] = 1; e.preventDefault(); PEND = null; walkTo(k < 0 ? 6 : WW - 6);
+            if (!k || KEYS[k]) return; KEYS[k] = 1; e.preventDefault(); hold(k);
         });
         d.addEventListener('keyup', function (e) {
             var k = e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A' ? -1 : e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D' ? 1 : 0;
-            if (!k || !KEYS[k]) return; KEYS[k] = 0; if (!KEYS[-k]) walkTo(posOf(me, Date.now()));
+            if (!k || !KEYS[k]) return; KEYS[k] = 0; if (KEYS[-k]) { HOLD = 0; hold(-k); } else release(k);
         });
 
         /* ---------- Chat + biểu cảm ---------- */
@@ -2105,7 +2141,7 @@ html.qd-lite .qd-fx { display: none !important; }
         }
         function exitGame() {   // về màn hình đăng nhập (rời làng)
             closeSheet(); act('lang.leave').catch(function () {});
-            NET.joined = false; I.play = false; I.on = true; PEND = null; MARK = null;
+            HOLD = 0; padUI(); NET.joined = false; I.play = false; I.on = true; PEND = null; MARK = null;
             d.body.classList.remove('lang-play'); html.classList.add('qi-on'); backToPanel();
             if (me.el) me.el.hidden = true; $('clog').innerHTML = '';
         }
