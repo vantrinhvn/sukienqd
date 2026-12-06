@@ -24,6 +24,11 @@
     <link rel="preload" href="vendor/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="vendor/fonts.css">
     <style id="lang-css">
+        :root { --W: 100vw; --H: 100vh; --st: env(safe-area-inset-top); --sr: env(safe-area-inset-right); --sb: env(safe-area-inset-bottom); --sl: env(safe-area-inset-left); }
+        /* Điện thoại cầm dọc mà không khóa được màn hình ngang: xoay cả trang 90° (mép trên nội dung nằm ở cạnh phải điện thoại) */
+        html.rot { --st: env(safe-area-inset-right); --sr: env(safe-area-inset-bottom); --sb: env(safe-area-inset-left); --sl: env(safe-area-inset-top); }
+        html.rot, html.rot body { overflow: hidden; }
+        html.rot body { position: fixed; left: 0; top: 0; transform-origin: 0 0; transform: rotate(90deg) translateY(-100%); }
         /* =====================================================================
            LÀNG TẾT ONLINE — giao diện kiểu game nhập vai điểm ảnh đời đầu
            ===================================================================== */
@@ -63,8 +68,8 @@
         body.lang-play .clog { display: block; }
         body.lang-play #qd-help-btn { display: none !important; }
         .hud { position: fixed; z-index: 20; top: 0; left: 0; right: 0; align-items: flex-start; justify-content: space-between; gap: 8px; pointer-events: none;
-            padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left)); }
-        .me-chip { pointer-events: auto; display: flex; align-items: center; gap: 6px; min-width: 0; max-width: calc(100vw - 250px); padding: 4px 10px 4px 4px; background: rgba(43, 22, 8, .9); color: #fff3c4; }
+            padding: max(10px, var(--st)) max(10px, var(--sr)) 0 max(10px, var(--sl)); }
+        .me-chip { pointer-events: auto; display: flex; align-items: center; gap: 6px; min-width: 0; max-width: calc(var(--W) - 250px); padding: 4px 10px 4px 4px; background: rgba(43, 22, 8, .9); color: #fff3c4; }
         .me-chip canvas { flex: 0 0 auto; width: 28px; height: 52px; margin: -10px 0 -4px; image-rendering: pixelated; }
         .me-chip b { display: block; font-size: 13.5px; font-weight: 900; color: #ffe066; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .me-chip > div { min-width: 0; }
@@ -77,20 +82,20 @@
 
         /* ---------- Chat dưới cùng ---------- */
         .cbar { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; gap: 7px; align-items: center;
-            padding: 8px max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); background: linear-gradient(rgba(30, 14, 4, 0), rgba(30, 14, 4, .55)); }
+            padding: 8px max(10px, var(--sr)) max(10px, var(--sb)) max(10px, var(--sl)); background: linear-gradient(rgba(30, 14, 4, 0), rgba(30, 14, 4, .55)); }
         .cbar form { flex: 1; display: flex; gap: 7px; min-width: 0; }
         .cbar input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; font: 700 15px/1 'Be Vietnam Pro', system-ui, sans-serif; color: #241309; background: #fffdf4; border: 0; outline: 0; border-radius: 0;
             box-shadow: 0 -2px 0 #2a1406, 0 2px 0 #2a1406, -2px 0 0 #2a1406, 2px 0 0 #2a1406, inset 0 2px 0 #e8dcc0; -webkit-user-select: text; user-select: text; }
         .cbar input:focus { box-shadow: 0 -2px 0 #2a1406, 0 2px 0 #2a1406, -2px 0 0 #2a1406, 2px 0 0 #2a1406, inset 0 0 0 2px #f2b705; }
         .cbar .hb { height: 40px; }
         .cbar .send { color: #fff; background: #f07a00; box-shadow: 0 -2px 0 #4a1500, 0 2px 0 #4a1500, -2px 0 0 #4a1500, 2px 0 0 #4a1500, inset 0 2px 0 #ffd36b, inset 0 -3px 0 #b84a00; }
-        .emo-tray { position: fixed; z-index: 21; left: max(10px, env(safe-area-inset-left)); bottom: calc(max(10px, env(safe-area-inset-bottom)) + 58px); display: none; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 8px; background: #2b1608; }
+        .emo-tray { position: fixed; z-index: 21; left: max(10px, var(--sl)); bottom: calc(max(10px, var(--sb)) + 58px); display: none; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 8px; background: #2b1608; }
         .emo-tray.on { display: grid; animation: qiOpen .2s steps(3) both; }
         .emo-tray button { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 72px; padding: 6px 2px; color: #fff3c4; background: #4a2a12; box-shadow: inset 0 0 0 2px #6e3a14; }
         .emo-tray button span { font-size: 24px; line-height: 1; }
         .emo-tray button small { font-size: 11px; font-weight: 800; }
         .emo-tray button:active { background: #6e3a14; }
-        .clog { position: fixed; z-index: 19; left: max(10px, env(safe-area-inset-left)); top: calc(max(10px, env(safe-area-inset-top)) + 54px); width: min(340px, calc(100vw - 20px)); cursor: pointer; }
+        .clog { position: fixed; z-index: 19; left: max(10px, var(--sl)); top: calc(max(10px, var(--st)) + 54px); width: min(340px, calc(var(--W) - 20px)); cursor: pointer; }
         .cl-row { margin-top: 3px; padding: 3px 8px; width: fit-content; max-width: 100%; font-size: 12.5px; font-weight: 600; line-height: 1.4; color: #fff; background: rgba(20, 10, 4, .55);
             text-shadow: 1px 1px 0 #000; animation: clFade 14s steps(20) forwards; overflow-wrap: anywhere; }
         .cl-row b { color: #9fe3ff; }
@@ -101,8 +106,8 @@
         /* ---------- Bảng (người chơi, bản đồ, trang phục, ông đồ, nhật ký) ---------- */
         .sheet-bg { position: fixed; inset: 0; z-index: 9990; background: rgba(20, 8, 0, .45); opacity: 0; pointer-events: none; transition: opacity .2s; }
         .sheet-bg.on { opacity: 1; pointer-events: auto; }
-        .sheet { position: fixed; z-index: 9991; left: 50%; bottom: 0; width: min(520px, 100vw); max-height: 80vh; display: flex; flex-direction: column; transform: translate(-50%, 110%);
-            transition: transform .28s steps(6); background: #fdf0c9; padding-bottom: env(safe-area-inset-bottom);
+        .sheet { position: fixed; z-index: 9991; left: 50%; bottom: 0; width: min(520px, var(--W)); max-height: calc(var(--H) * .8); display: flex; flex-direction: column; transform: translate(-50%, 110%);
+            transition: transform .28s steps(6); background: #fdf0c9; padding-bottom: var(--sb);
             box-shadow: 0 -4px 0 #3a1a06, -4px 0 0 #3a1a06, 4px 0 0 #3a1a06, inset 0 0 0 3px #fff8de, inset 0 0 0 6px #c98a3a; }
         .sheet.on { transform: translate(-50%, 0); }
         .sh-head { display: flex; align-items: center; gap: 10px; margin: 6px 6px 0; padding: 8px 8px 8px 14px; background: #8b4a1c; box-shadow: inset 0 3px 0 #b5652a, inset 0 -3px 0 #5e2e0e; }
@@ -156,11 +161,11 @@
         #qd-intro { position: fixed; inset: 0; z-index: 9500; overflow: hidden; touch-action: manipulation; }
         .qi-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
         .qi-wrap { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; overflow-y: auto;
-            padding: max(18px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
-        @media (orientation: portrait) and (min-height: 700px) { .qi-wrap { justify-content: space-between; } .qi-top { margin-top: 2vh; } }
+            padding: max(18px, var(--st)) max(12px, var(--sr)) max(16px, var(--sb)) max(12px, var(--sl)); }
+        html.v-tall .qi-wrap { justify-content: space-between; } html.v-tall .qi-top { margin-top: calc(var(--H) * .02); }
         .qi-top { display: flex; flex-direction: column; align-items: center; gap: 8px; }
         .qi-logo { margin: 0; line-height: 0; filter: drop-shadow(0 5px 0 rgba(20, 16, 60, .35)); animation: qiDrop .7s steps(7) both, qiBob 1.4s steps(2) .7s infinite; }
-        #qi-logo { display: block; image-rendering: crisp-edges; image-rendering: pixelated; max-width: 92vw; }
+        #qi-logo { display: block; image-rendering: crisp-edges; image-rendering: pixelated; max-width: calc(var(--W) * .92); }
         .qi-ribbon { position: relative; padding: 5px 26px 6px; font-size: 13px; font-weight: 900; letter-spacing: 1.5px; text-transform: uppercase; color: #ffe066;
             background: #c4161c; box-shadow: 0 -3px 0 #6a0008, 0 3px 0 #6a0008, inset 0 2px 0 #f04848, inset 0 -2px 0 #8f0a12;
             clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 50%, 100% 100%, 0 100%, 10px 50%); text-shadow: 2px 2px 0 #5a0006; animation: qiDrop .7s steps(7) .12s both; }
@@ -198,6 +203,7 @@
         .qi-sb { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; cursor: pointer; font: 800 13px/1 'Be Vietnam Pro', 'Plus Jakarta Sans', system-ui, sans-serif;
             color: #5e2e0e; text-decoration: none; background: #f3d999; box-shadow: 0 -2px 0 #5e2e0e, 0 2px 0 #5e2e0e, -2px 0 0 #5e2e0e, 2px 0 0 #5e2e0e, inset 0 2px 0 #fff3c4, inset 0 -3px 0 #c98a3a; }
         .qi-sb:active { transform: translateY(2px); }
+        .qi-sb[hidden] { display: none; }
         .qi-foot { margin: 0; text-align: center; font-size: 11.5px; font-weight: 800; line-height: 1.55; color: #fff;
             text-shadow: 1px 0 0 #1d2a5a, -1px 0 0 #1d2a5a, 0 1px 0 #1d2a5a, 0 -1px 0 #1d2a5a, 1px 1px 0 #1d2a5a; }
         .qi-foot b { color: #ffe066; }
@@ -219,15 +225,15 @@
         .qi-flash { position: fixed; inset: 0; z-index: 9700; background: #fff; pointer-events: none; opacity: 0; }
         .qi-flash.on { display: block; animation: qiFlash .55s linear forwards; }
         #qi-px.on { display: block; position: fixed; inset: 0; z-index: 9600; width: 100%; height: 100%; pointer-events: none; }
-        .qi-map { position: fixed; z-index: 9400; left: 50%; top: 30vh; max-width: calc(100vw - 24px); white-space: nowrap; display: none; pointer-events: none; text-align: center;
+        .qi-map { position: fixed; z-index: 9400; left: 50%; top: calc(var(--H) * .3); max-width: calc(var(--W) - 24px); white-space: nowrap; display: none; pointer-events: none; text-align: center;
             min-width: 230px; padding: 8px 22px 9px; color: #fff3c4; background: rgba(43, 22, 8, .92); box-shadow: 0 -3px 0 #0e0602, 0 3px 0 #0e0602, -3px 0 0 #0e0602, 3px 0 0 #0e0602, inset 0 0 0 2px #c98a3a; }
         .qi-map.on { display: block; animation: qiMap 2.9s steps(16) forwards; }
-        .qi-map b { display: block; font-size: clamp(15px, 4.6vw, 19px); font-weight: 900; letter-spacing: 2px; color: #ffe066; text-shadow: 2px 2px 0 #5a1400; }
+        .qi-map b { display: block; font-size: clamp(15px, calc(var(--W) * .046), 19px); font-weight: 900; letter-spacing: 2px; color: #ffe066; text-shadow: 2px 2px 0 #5a1400; }
         .qi-map small { display: block; margin-top: 2px; font-size: 12px; font-weight: 800; letter-spacing: .5px; }
         html.qi-enter .hud { animation: qiDropHud .5s steps(5) .15s both; }
         html.qi-enter .cbar { animation: qiRise .5s steps(5) .3s both; }
-        #toast { position: fixed; z-index: 9999; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 64px); transform: translate(-50%, -20px); opacity: 0; transition: opacity .25s, transform .25s steps(3);
-            padding: 9px 14px; font-size: 13.5px; font-weight: 800; color: #fff3c4; background: #2b1608; box-shadow: 0 0 0 3px #0e0602, inset 0 0 0 2px #6e3a14; max-width: 92vw; text-align: center; pointer-events: none; }
+        #toast { position: fixed; z-index: 9999; left: 50%; top: calc(max(10px, var(--st)) + 64px); transform: translate(-50%, -20px); opacity: 0; transition: opacity .25s, transform .25s steps(3);
+            padding: 9px 14px; font-size: 13.5px; font-weight: 800; color: #fff3c4; background: #2b1608; box-shadow: 0 0 0 3px #0e0602, inset 0 0 0 2px #6e3a14; max-width: calc(var(--W) * .92); text-align: center; pointer-events: none; }
         #toast.on { opacity: 1; transform: translate(-50%, 0); }
         #toast.err { background: #7f1d1d; }
         #toast.ok { background: #14532d; }
@@ -245,17 +251,19 @@
         @keyframes qiDropHud { 0% { transform: translateY(-60px); opacity: 0; } 100% { transform: none; opacity: 1; } }
         @keyframes qiRise { 0% { transform: translateY(60px); opacity: 0; } 100% { transform: none; opacity: 1; } }
 
-        @media (orientation: landscape) and (max-height: 560px) {
-            .qi-wrap { flex-direction: row; flex-wrap: wrap; justify-content: center; align-content: center; gap: 10px 24px; }
-            .qi-bot { width: auto; }
-            .qi-panel, .qi-load { width: min(380px, 56vw); }
-            .qi-pb { padding: 6px 12px 10px; } .qi-row { min-height: 26px; }
-            .qi-gorow { margin-top: 8px; } .qi-go { height: 46px; min-width: 200px; font-size: 18px; } .qi-cur { display: none; }
-            .qi-sub { margin-top: 10px; } .qi-foot { display: none; }
-            .cr-row button { height: 20px; }
-        }
-        @media (max-width: 360px) { .qi-go { min-width: 0; width: 100%; font-size: 18px; } .qi-cur { display: none; } .qi-k { flex-basis: 70px; } .cr-row { grid-template-columns: 56px 24px minmax(0, 1fr) 24px; } }
-        @media (max-width: 520px) { .hb .t { display: none; } }
+        html.v-land .qi-wrap { flex-direction: row; flex-wrap: wrap; justify-content: center; align-content: center; gap: 10px 24px; }
+        html.v-land .qi-bot { width: auto; }
+        html.v-land .qi-panel, html.v-land .qi-load { width: min(380px, calc(var(--W) * .56)); }
+        html.v-land .qi-pb { padding: 6px 12px 10px; } html.v-land .qi-row { min-height: 26px; }
+        html.v-land .qi-gorow { margin-top: 8px; } html.v-land .qi-go { height: 44px; min-width: 200px; font-size: 18px; } html.v-land .qi-cur { display: none; }
+        html.v-land .qi-sub { margin-top: 8px; } html.v-land .qi-sb { height: 28px; font-size: 12px; } html.v-land .qi-foot { display: none; }
+        html.v-land .qi-wrap { padding-top: max(10px, var(--st)); padding-bottom: max(10px, var(--sb)); }
+        html.v-land #qi-creator { margin-top: 6px; } html.v-land .cr-rows { gap: 2px; } html.v-land .cr-row b { font-size: 12px; }
+        html.v-land .cr-row button { height: 20px; }
+        html.v-land #qd-help-btn { display: none !important; }
+        html.v-land .sheet { max-height: calc(var(--H) * .94); }
+        html.v-narrow .qi-go { min-width: 0; width: 100%; font-size: 18px; } html.v-narrow .qi-cur { display: none; } html.v-narrow .qi-k { flex-basis: 70px; } html.v-narrow .cr-row { grid-template-columns: 56px 24px minmax(0, 1fr) 24px; }
+        html.v-small .hb .t { display: none; }
         @media (prefers-reduced-motion: reduce) {
             .qi-logo, .qi-ribbon, .qi-panel, .qi-load, .qi-go::after, .qi-cur, .qi-st::before, .pl-emo.on { animation: none !important; }
             html.qi-enter .hud, html.qi-enter .cbar { animation: none !important; }
@@ -411,6 +419,9 @@ html.qd-lite .qd-fx { display: none !important; }
     </script>
 </head>
 <body>
+    <script>(function () { try { var W = window, iw = innerWidth, ih = innerHeight, ph = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
+        if (ph && ih > iw && localStorage.getItem('qd_lang_rot') !== 'doc') { var h = document.documentElement; h.classList.add('rot'); document.body.style.width = ih + 'px'; document.body.style.height = iw + 'px'; h.style.setProperty('--W', ih + 'px'); h.style.setProperty('--H', iw + 'px'); if (iw < 560) h.classList.add('v-land'); }
+    } catch (e) {} })();</script>
     <canvas id="world" aria-label="Làng Tết: chạm vào mặt đất để đi tới"></canvas>
     <div id="ov" aria-hidden="true"></div>
 
@@ -458,7 +469,7 @@ html.qd-lite .qd-fx { display: none !important; }
                             <a class="qi-go" id="qi-login" href="user.html" data-resume hidden>ĐĂNG NHẬP</a>
                             <span class="qi-cur r" aria-hidden="true"></span>
                         </div>
-                        <div class="qi-sub"><a class="qi-sb" href="user.html" data-resume><i class="fa-solid fa-house"></i> Trang chủ</a></div>
+                        <div class="qi-sub"><a class="qi-sb" href="user.html" data-resume><i class="fa-solid fa-house"></i> Trang chủ</a><button type="button" class="qi-sb" id="qi-rot" hidden></button></div>
                     </div>
                 </section>
                 <section class="qi-load" aria-live="polite">
@@ -1546,8 +1557,32 @@ html.qd-lite .qd-fx { display: none !important; }
            ===================================================================== */
         var cv = $('world'), ctx = cv.getContext('2d');
         var V = { w: 0, h: 0, S: 2, VW: 0, VH: 0, gy: 0, night: null, sky: null, far: null, mid: null, strip: null, clouds: [], cam: 200, camT: 0 };
+        /* ---------- Màn hình ngang trên điện thoại ----------
+           - Bấm VÀO TRÒ CHƠI: thử toàn màn hình + khóa ngang (Chrome Android).
+           - Máy không khóa được (iPhone, app khóa dọc) mà đang cầm dọc: xoay cả trang 90° bằng CSS (html.rot),
+             mọi kích thước / tọa độ chạm tính theo khung đã xoay. Người chơi có thể chọn "Chơi màn hình dọc". */
+        var ROT = false, ROT_OFF = false; try { ROT_OFF = localStorage.getItem('qd_lang_rot') === 'doc'; } catch (e) {}
+        function isPhone() { try { return W.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600; } catch (e) { return false; } }
+        function applyView() {
+            var iw = W.innerWidth || 360, ih = W.innerHeight || 640;
+            ROT = isPhone() && ih > iw && !ROT_OFF;
+            var w = ROT ? ih : iw, h = ROT ? iw : ih, b = d.body.style;
+            html.classList.toggle('rot', ROT); b.width = ROT ? w + 'px' : ''; b.height = ROT ? h + 'px' : '';
+            html.style.setProperty('--W', w + 'px'); html.style.setProperty('--H', h + 'px');
+            html.classList.toggle('v-tall', h > w && h >= 700); html.classList.toggle('v-land', w > h && h < 560);
+            html.classList.toggle('v-small', w <= 520); html.classList.toggle('v-narrow', w <= 360);
+            var rb = $('qi-rot'); if (rb) { rb.hidden = !(isPhone() && ih > iw); rb.innerHTML = ROT_OFF ? '<i class="fa-solid fa-mobile-screen"></i> Chơi màn hình ngang' : '<i class="fa-solid fa-mobile-screen"></i> Chơi màn hình dọc'; }
+            return { w: w, h: h };
+        }
+        function loc(e) { return ROT ? { x: e.clientY, y: W.innerWidth - e.clientX } : { x: e.clientX, y: e.clientY }; }
+        function lockLandscape() {   // phải gọi ngay trong lần chạm của người chơi
+            if (!isPhone()) return;
+            var el = d.documentElement, rq = el.requestFullscreen || el.webkitRequestFullscreen;
+            var lock = function () { try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(function () {}); } catch (e) {} };
+            try { if (!(d.fullscreenElement || d.webkitFullscreenElement) && rq) { var p = rq.call(el, { navigationUI: 'hide' }); if (p && p.then) p.then(lock, function () {}); else lock(); } else lock(); } catch (e) {}
+        }
         function layout() {
-            var w = W.innerWidth || 360, h = W.innerHeight || 640;
+            var vp = applyView(), w = vp.w, h = vp.h;
             var S = Math.max(2, Math.min(Math.floor(w / 125), Math.floor(h / 210)));
             V.w = w; V.h = h; V.S = S; V.VW = Math.ceil(w / S); V.VH = Math.ceil(h / S); V.gy = V.VH - 40;
             cv.width = V.VW; cv.height = V.VH; cv.style.width = V.VW * S + 'px'; cv.style.height = V.VH * S + 'px';
@@ -1827,7 +1862,7 @@ html.qd-lite .qd-fx { display: none !important; }
            ===================================================================== */
         cv.addEventListener('pointerdown', function (e) {
             if (!I.play || e.button > 0) return; audio();
-            var wx = V.cam + e.clientX / V.S, wy = e.clientY / V.S, gy = V.gy;
+            var pt = loc(e), wx = V.cam + pt.x / V.S, wy = pt.y / V.S, gy = V.gy;
             if ($('chat-in') === d.activeElement) $('chat-in').blur();
             if (wy > gy - 30 && wy < gy + 4) {
                 var hit = null, best = 99;
@@ -2013,7 +2048,7 @@ html.qd-lite .qd-fx { display: none !important; }
         var entering = false, L = null, root = $('qd-intro');
         function enter() {
             if (entering) return; if (!ME) { location.href = 'user.html'; return; }
-            entering = true; saveLook(); sfx('start');
+            entering = true; saveLook(); lockLandscape(); sfx('start');
             root.classList.add('qi-loading'); $('qi-err').hidden = true;
             L = { t0: performance.now(), p: 0, ok: false, err: null };
             join().then(function () { L.ok = true; }, function (e) { L.err = e; });
@@ -2051,7 +2086,7 @@ html.qd-lite .qd-fx { display: none !important; }
             }, 200);
         }
         function dissolve() {   // ô điểm ảnh trắng - vàng co lại và biến mất từ giữa ra
-            var pc = $('qi-px'), w = W.innerWidth, h = W.innerHeight, B = Math.max(16, Math.round(Math.min(w, h) / 15));
+            var pc = $('qi-px'), w = V.w, h = V.h, B = Math.max(16, Math.round(Math.min(w, h) / 15));
             pc.width = w; pc.height = h; pc.classList.add('on');
             var c = pc.getContext('2d'), cols = Math.ceil(w / B), rows = Math.ceil(h / B), cx = w / 2, cy = h * 0.6, md = Math.hypot(Math.max(cx, w - cx), Math.max(cy, h - cy)), cells = [];
             for (var j = 0; j < rows; j++) for (var i = 0; i < cols; i++) { var x = i * B + B / 2, y = j * B + B / 2; cells.push([x, y, Math.hypot(x - cx, y - cy) / md * 0.55 + Math.random() * 0.12]); }
@@ -2075,6 +2110,10 @@ html.qd-lite .qd-fx { display: none !important; }
             if (me.el) me.el.hidden = true; $('clog').innerHTML = '';
         }
         $('qi-go').addEventListener('click', enter);
+        $('qi-rot').addEventListener('click', function () {
+            sfx('blip'); ROT_OFF = !ROT_OFF; try { localStorage.setItem('qd_lang_rot', ROT_OFF ? 'doc' : 'ngang'); } catch (e) {}
+            if (!ROT_OFF) lockLandscape(); layout(); drawLogo();
+        });
         d.addEventListener('keydown', function (e) {
             if (!I.on || entering || e.key !== 'Enter') return;
             var t = e.target; if (t && t.closest && t.closest('button, a, input') && t !== $('qi-go')) return;
