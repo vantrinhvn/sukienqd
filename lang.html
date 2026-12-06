@@ -1588,10 +1588,13 @@ html.qd-lite .qd-fx { display: none !important; }
            - Máy không khóa được (iPhone, app khóa dọc) mà đang cầm dọc: xoay cả trang 90° bằng CSS (html.rot),
              mọi kích thước / tọa độ chạm tính theo khung đã xoay. Người chơi có thể chọn "Chơi màn hình dọc". */
         var ROT = false, ROT_OFF = false; try { ROT_OFF = localStorage.getItem('qd_lang_rot') === 'doc'; } catch (e) {}
+        // App QD Elite bản mới có QDNative.gameMode: app tự xoay máy + ẩn thanh trạng thái / điều hướng (như game khác)
+        function nativeGame() { try { return W.QDNative && typeof W.QDNative.gameMode === 'function' ? W.QDNative : null; } catch (e) { return null; } }
+        function nativeMode(m) { var n = nativeGame(); if (n) try { n.gameMode(m); } catch (e) {} return !!n; }
         function isPhone() { try { return W.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600; } catch (e) { return false; } }
         function applyView() {
             var iw = W.innerWidth || 360, ih = W.innerHeight || 640;
-            ROT = isPhone() && ih > iw && !ROT_OFF;
+            ROT = isPhone() && ih > iw && !ROT_OFF && !nativeGame();   // app xoay máy thật -> không cần xoay bằng CSS
             var w = ROT ? ih : iw, h = ROT ? iw : ih, b = d.body.style;
             html.classList.toggle('rot', ROT); b.width = ROT ? w + 'px' : ''; b.height = ROT ? h + 'px' : '';
             html.style.setProperty('--W', w + 'px'); html.style.setProperty('--H', h + 'px');
@@ -1603,7 +1606,7 @@ html.qd-lite .qd-fx { display: none !important; }
         }
         function loc(e) { return ROT ? { x: e.clientY, y: W.innerWidth - e.clientX } : { x: e.clientX, y: e.clientY }; }
         function lockLandscape() {   // phải gọi ngay trong lần chạm của người chơi
-            if (!isPhone()) return;
+            if (!isPhone() || nativeMode('landscape')) return;
             var el = d.documentElement, rq = el.requestFullscreen || el.webkitRequestFullscreen;
             var lock = function () { try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(function () {}); } catch (e) {} };
             try { if (!(d.fullscreenElement || d.webkitFullscreenElement) && rq) { var p = rq.call(el, { navigationUI: 'hide' }); if (p && p.then) p.then(lock, function () {}); else lock(); } else lock(); } catch (e) {}
@@ -1815,7 +1818,7 @@ html.qd-lite .qd-fx { display: none !important; }
         }
         var PEND = null;   // việc làm khi đi tới nơi (vd: xin chữ ông đồ)
         setInterval(function () { if (I.play && NET.joined) act('lang.ping').catch(function (e) { if (e && e.code === 'JOIN') rejoin(); }); }, 20000);
-        W.addEventListener('pagehide', function () { if (NET.joined) { try { W.QDdb.act('lang.leave', {}); } catch (e) {} } });
+        W.addEventListener('pagehide', function () { nativeMode(''); if (NET.joined) { try { W.QDdb.act('lang.leave', {}); } catch (e) {} } });
 
         /* =====================================================================
            VÒNG LẶP VẼ
@@ -2153,7 +2156,7 @@ html.qd-lite .qd-fx { display: none !important; }
         $('qi-go').addEventListener('click', enter);
         function toggleRot() {   // đổi màn hình dọc <-> ngang (màn hình tạo nhân vật + thanh công cụ khi đang chơi)
             sfx('blip'); ROT_OFF = !ROT_OFF; try { localStorage.setItem('qd_lang_rot', ROT_OFF ? 'doc' : 'ngang'); } catch (e) {}
-            if (ROT_OFF) { try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {} }
+            if (ROT_OFF) { if (!nativeMode('portrait')) try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) {} }
             else lockLandscape();
             layout(); drawLogo(); setTimeout(function () { layout(); drawLogo(); }, 350);   // chờ máy xoay xong
         }
@@ -2168,6 +2171,7 @@ html.qd-lite .qd-fx { display: none !important; }
         /* =====================================================================
            KHỞI ĐỘNG
            ===================================================================== */
+        if (isPhone()) nativeMode(ROT_OFF ? 'portrait' : 'landscape');
         layout(); drawLogo(); syncIntro(); mountCreator($('qi-creator'));
         var rT = 0; W.addEventListener('resize', function () {
             if (d.activeElement === $('chat-in') && Math.abs(W.innerWidth - V.w) < 2) return;   // bàn phím điện thoại bật lên: giữ nguyên cảnh
