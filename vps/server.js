@@ -18,7 +18,7 @@ const { DatabaseSync } = require('node:sqlite');
 const PORT = +process.env.PORT || 8787;
 const DATA = process.env.DATA || path.join(__dirname, 'data');
 const BK = path.join(DATA, 'backup');
-const VER = 'qd-vps-31';
+const VER = 'qd-vps-32';
 const SRC_URL = 'https://raw.githubusercontent.com/vantrinhvn/sukienqd/main/vps/server.js';
 fs.mkdirSync(BK, { recursive: true });
 
@@ -179,7 +179,7 @@ const SETTINGS_OPEN = new Set([]);   // cài đặt thành viên được ghi (k
 const SERVER_ONLY = new Set(['point_cashout', 'point_cashout_daily', 'shop_orders', 'point_shop_stock', 'point_shop_daily', 'transfer_history',
   'lixi_history', 'lixi_daily', 'spin_history', 'wheel_stock', 'wheel_questions', 'tranhthuong_history', 'tranhthuong_stock', 'lucky_numbers', 'lucky_number_history', 'lucky_rewards',
   'attendance', 'invite_history', 'gifts', 'gift_claims', 'tournament_rewards', 'con_stats', 'con_history', 'rps_rooms', 'rps_history', 'point_history', 'video_share_log',
-  'acc_sessions', 'acc_devices', 'media', 'regid_auto', 'regid_log']);
+  'acc_sessions', 'acc_devices', 'media', 'regid_auto', 'regid_log', 'lang_players']);
 /* Đợt 4: trường trong tài khoản chỉ máy chủ (lệnh act) / Ban Quản Trị được đổi -> thành viên không tự cộng điểm, lượt, mở khóa, đổi tên... */
 const ACC_LOCK = new Set(['points', 'spins', 'tickets', 'conThrows', 'conStreak', 'conFreeDate', 'lixiDate', 'lixiAmount', 'lixiCount', 'lixiTotal', 'lastLoginRewardDate',
   'giftDay', 'giftCount', 'hasUsedInvite', 'invitedBy', 'invitedAt', 'inviteCount', 'inviteRewardCount', 'inviteCode', 'isBlocked', 'lockedAt', 'lockReason', 'unlockedAt', 'unlockRequestedAt',
@@ -369,10 +369,12 @@ function setPath(o, fieldPath, v, now) {
   if (r === undefined) delete x[k]; else x[k] = r;
 }
 const KEEP = { accounts: ['pass'].concat(Array.from(ACC_LOCK)) };   // thành viên ghi đè cả tài liệu (set không merge) -> giữ các trường này
+const EPHEMERAL = new Set(['lang_players']);
 function applyWrite(w, now, changed, conn) {
   const { col: c, id } = splitPath(w.path), m = col(c), cur = m.get(id);
   let d;
-  if (w.op === 'delete') { if (!cur) return; m.delete(id); changed.push({ col: c, id, del: true }); qDel.run(w.path); return; }
+  const eph = EPHEMERAL.has(c);   // dữ liệu tạm (vị trí người chơi Làng Tết): chỉ giữ trong RAM
+  if (w.op === 'delete') { if (!cur) return; m.delete(id); changed.push({ col: c, id, del: true }); if (!eph) qDel.run(w.path); return; }
   if (w.op === 'set') {
     d = w.merge ? mergeInto(cur ? cur.d : {}, w.data || {}, now) : clean(w.data || {}, now);
     if (!w.merge && cur && KEEP[c] && !isStaff(conn)) for (const k of KEEP[c]) if (cur.d[k] !== undefined && d[k] === undefined) d[k] = cur.d[k];
@@ -384,7 +386,7 @@ function applyWrite(w, now, changed, conn) {
   const v = ++SEQ, js = JSON.stringify(d);
   if (js.length > 1048487) throw err('invalid-argument', 'Tài liệu quá lớn (tối đa 1 MB): ' + w.path);
   m.set(id, { d, v, ut: now }); changed.push({ col: c, id });
-  qPut.run(w.path, c, id, js, v, now);
+  if (!eph) qPut.run(w.path, c, id, js, v, now);
 }
 function commit(writes, pre, conn) {
   if (!Array.isArray(writes) || writes.length > 500) throw err('invalid-argument', 'Tối đa 500 lệnh ghi / lần');
@@ -495,7 +497,7 @@ function wsSend(conn, payload, op) {
 }
 function send(conn, o) { try { wsSend(conn, JSON.stringify(o)); } catch (e) {} }
 const CONNS = new Set();
-function drop(conn) { if (!CONNS.has(conn)) return; CONNS.delete(conn); for (const s of SUBS) if (s.conn === conn) SUBS.delete(s); try { conn.socket.destroy(); } catch (e) {} }
+function drop(conn) { if (!CONNS.has(conn)) return; CONNS.delete(conn); for (const s of SUBS) if (s.conn === conn) SUBS.delete(s); try { conn.socket.destroy(); } catch (e) {} langDrop(conn); }
 setInterval(() => { for (const c of CONNS) { if (!c.alive) { drop(c); continue; } c.alive = false; wsSend(c, '', 0x9); } }, 30000);
 
 /* ---------------------------------- THỐNG KÊ TÀI NGUYÊN (lấy mẫu 2 giây / lần, giữ 30 phút) ---------------------------------- */
@@ -2377,11 +2379,74 @@ async function regAdmin(conn, m) {
   }
 }
 
+/* ---------------------------------- LÀNG TẾT ONLINE (lang.html) ----------------------------------
+   Bản đồ chung cho mọi thành viên: mỗi người 1 tài liệu lang_players/<tên đăng nhập>, chỉ máy chủ ghi (không giả mạo được người khác),
+   chỉ giữ trong RAM (không ghi đĩa / không vào bản sao lưu). Trình duyệt nghe cả bộ sưu tập để thấy nhau.
+   Vị trí: lúc mt (giờ máy chủ) đứng ở x, đang đi tới tx với tốc độ cố định -> máy khác tự tính chỗ đứng, chỉ gửi khi đổi hướng.
+   Rời trang / mất kết nối 4 giây / im lặng quá 75 giây -> tự rời làng. */
+const LANG_W = 2400, LANG_SAY = 90, LANG_IDLE = 75000;
+const LANG_LOOK = { skin: 4, hair: 6, hairC: 6, shirt: 8, pants: 6, hat: 5 };
+const LANG_EMO = new Set(['wave', 'lixi', 'firework', 'love', 'laugh', 'bow']);
+const LANG_RL = new Map();   // giới hạn tần suất theo người: m = lần đi, s = lần nói, e = biểu cảm, w/n = số câu trong 10 giây
+function langRl(u) { let r = LANG_RL.get(u); if (!r) { r = { m: 0, s: 0, e: 0, w: 0, n: 0 }; LANG_RL.set(u, r); } return r; }
+function langLook(l) { const o = {}; l = l && typeof l === 'object' ? l : {}; for (const k of Object.keys(LANG_LOOK)) { const v = Math.floor(+l[k]); o[k] = v >= 0 && v < LANG_LOOK[k] ? v : 0; } return o; }
+function langX(v, def) { v = +v; return isFinite(v) ? Math.max(0, Math.min(LANG_W, Math.round(v))) : def; }
+function langMe(conn) { const me = actMe(conn); conn.lang = true; return me.d.user; }
+function langDoc(u) { const x = getDoc('lang_players/' + u); if (!x) throw err('failed-precondition', 'JOIN'); return x.d; }
+function langPut(u, data, set) { commit([{ op: set ? 'set' : 'update', path: 'lang_players/' + u, data }], null, ACT_LOCAL); }
+function actLangJoin(conn, a) {
+  const u = langMe(conn), now = Date.now(), cur = getDoc('lang_players/' + u), x = cur ? langX(cur.d.x, 200) : langX(a.x, 160 + Math.round(Math.random() * 120));
+  langPut(u, { u, staff: isStaff(conn) ? 1 : 0, look: langLook(a.look), x, tx: x, mt: now, dir: 1, at: now, joinAt: now, say: '', sayAt: 0, emo: '', emoAt: 0 }, true);
+  return { now, w: LANG_W, x };
+}
+function actLangMove(conn, a) {
+  const u = langMe(conn), d = langDoc(u), now = Date.now(), r = langRl(u);
+  if (now - r.m < 120) return { now, skip: 1 };
+  r.m = now; const x = langX(a.x, d.x), tx = langX(a.tx, x);
+  langPut(u, { x, tx, mt: now, dir: tx < x ? -1 : tx > x ? 1 : (+a.dir === -1 ? -1 : 1), at: now });
+  return { now };
+}
+function actLangSay(conn, a) {
+  const u = langMe(conn); langDoc(u); const now = Date.now(), r = langRl(u);
+  const t = String(a.t || '').replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, LANG_SAY);
+  if (!t) throw err('invalid-argument', 'EMPTY');
+  if (now - r.s < 1200) throw err('resource-exhausted', 'FAST');
+  if (now - r.w > 10000) { r.w = now; r.n = 0; }
+  if (++r.n > 6) throw err('resource-exhausted', 'FAST');
+  r.s = now; langPut(u, { say: t, sayAt: now, at: now });
+  return { now };
+}
+function actLangEmo(conn, a) {
+  const u = langMe(conn); langDoc(u); const now = Date.now(), r = langRl(u), e = String(a.e || '');
+  if (!LANG_EMO.has(e)) throw err('invalid-argument', 'BAD');
+  if (now - r.e < 900) throw err('resource-exhausted', 'FAST');
+  r.e = now; langPut(u, { emo: e, emoAt: now, at: now });
+  return { now };
+}
+function actLangLook(conn, a) { const u = langMe(conn); langDoc(u); langPut(u, { look: langLook(a.look), at: Date.now() }); return {}; }
+function actLangPing(conn) { const u = langMe(conn); langDoc(u); const now = Date.now(); langPut(u, { at: now }); return { now }; }
+function actLangLeave(conn) { const u = langMe(conn); conn.lang = false; if (getDoc('lang_players/' + u)) commit([{ op: 'delete', path: 'lang_players/' + u }], null, ACT_LOCAL); return {}; }
+function langDrop(conn) {   // mất kết nối: chờ 4 giây (có thể đang kết nối lại) rồi mới cho rời làng
+  if (!conn.lang || !conn.u) return; const u = conn.u;
+  setTimeout(() => {
+    for (const c of CONNS) if (c.u === u && c.lang) return;
+    try { if (getDoc('lang_players/' + u)) commit([{ op: 'delete', path: 'lang_players/' + u }], null, ACT_LOCAL); } catch (e) {}
+  }, 4000);
+}
+setInterval(() => {   // dọn người im lặng quá lâu (máy treo / tắt app không báo)
+  const m = COLS.get('lang_players'); if (!m || !m.size) return;
+  const old = Date.now() - LANG_IDLE, gone = [];
+  for (const [id, x] of m) if (!x.d || !(+x.d.at > old)) gone.push({ op: 'delete', path: 'lang_players/' + id });
+  if (gone.length) try { commit(gone, null, ACT_LOCAL); } catch (e) { console.error('[lang] dọn lỗi', e); }
+  for (const [u, r] of LANG_RL) if (Math.max(r.m, r.s, r.e) < old && !m.has(u)) LANG_RL.delete(u);
+}, 20000);
+
 const ACTS = { 'shop.buy': actShopBuy, 'cashout': actCashout, 'gift.turns': actGiftTurns,
   'lixi.pick': actLixi, 'wheel.claim': actWheelClaim, 'wheel.spin': actWheelSpin, 'tranh.open': actTranh, 'lucky.pick': actLuckyPick,
   'task.login': actTaskLogin, 'att.check': actAttend, 'invite.use': actInvite, 'gift.claim': actGiftClaim, 'con.wind': actConWind, 'con.free': actConFree, 'con.throw': actConThrow,
   'rps.find': actRpsFind, 'rps.ping': actRpsPing, 'rps.move': actRpsMove, 'rps.leave': actRpsLeave, 'acc.unlockReq': actUnlockReq, 'acc.unlock': actUnlock, 'video.share': actVideoShare, 'video.remove': actVideoRemove,
-  'media.check': actMediaCheck, 'media.del': actMediaDel, 'media.stats': actMediaStats, 'media.clear': actMediaClear };
+  'media.check': actMediaCheck, 'media.del': actMediaDel, 'media.stats': actMediaStats, 'media.clear': actMediaClear,
+  'lang.join': actLangJoin, 'lang.move': actLangMove, 'lang.say': actLangSay, 'lang.emo': actLangEmo, 'lang.look': actLangLook, 'lang.ping': actLangPing, 'lang.leave': actLangLeave };
 function act(conn, fn, a) {
   const f = ACTS[fn];
   if (!f) throw err('invalid-argument', 'Lệnh lạ: ' + fn);

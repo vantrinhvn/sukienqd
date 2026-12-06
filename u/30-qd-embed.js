@@ -1,8 +1,8 @@
     window.QDEmbed = (function () {
         'use strict';
         var W = window, d = document;
-        var PAGES = { 'qt.html': ['🎡', 'Vòng Quay'], 'tranht.html': ['🧧', 'Rút Lì Xì'], 'game.html': ['🎯', 'Ném Còn'], 'quays.html': ['🎰', 'Quay Số Trực Tiếp'] };
-        var RE = /(?:^|\/)(qt|tranht|game|quays)\.html$/i;
+        var PAGES = { 'qt.html': ['🎡', 'Vòng Quay'], 'tranht.html': ['🧧', 'Rút Lì Xì'], 'game.html': ['🎯', 'Ném Còn'], 'lang.html': ['🏮', 'Làng Tết'], 'quays.html': ['🎰', 'Quay Số Trực Tiếp'] };
+        var RE = /(?:^|\/)(qt|tranht|game|quays|lang)\.html$/i;
         var ov = null, frame = null, stage = null, loadEl = null, isOpen = false, pushed = false, leaving = 0, watchT = 0, cur = '';
         // Nhạc nền trang thành viên: VẪN PHÁT TIẾP khi mở trò chơi trong khung (trò chơi không có nhạc riêng).
         // Trình duyệt đang chặn tự phát (vd tự đăng nhập lại) -> chạm / bấm phím bên trong trò chơi cũng bật được nhạc.
@@ -130,7 +130,7 @@
             if (open(a.getAttribute('href'))) e.preventDefault();
         });
         // Nút dùng onclick="location.href='qt.html'" -> đổi thành mở trong khung
-        var ON_RE = /(?:window\.)?location\.href\s*=\s*(['"])((?:qt|tranht|game|quays)\.html[^'"]*)\1/;
+        var ON_RE = /(?:window\.)?location\.href\s*=\s*(['"])((?:qt|tranht|game|quays|lang)\.html[^'"]*)\1/;
         function fix(el) { var s = el.getAttribute('onclick'); if (s && ON_RE.test(s)) el.setAttribute('onclick', s.replace(ON_RE, "window.QDEmbed.open('$2')")); }
         d.addEventListener('click', function (e) { var el = e.target && e.target.closest ? e.target.closest('[onclick]') : null; if (el) fix(el); }, true);
         function fixAll() { Array.prototype.forEach.call(d.querySelectorAll('[onclick*=".html"]'), fix); }
