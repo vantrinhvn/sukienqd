@@ -18,7 +18,7 @@ const { DatabaseSync } = require('node:sqlite');
 const PORT = +process.env.PORT || 8787;
 const DATA = process.env.DATA || path.join(__dirname, 'data');
 const BK = path.join(DATA, 'backup');
-const VER = 'qd-vps-33';
+const VER = 'qd-vps-34';
 const SRC_URL = 'https://raw.githubusercontent.com/vantrinhvn/sukienqd/main/vps/server.js';
 fs.mkdirSync(BK, { recursive: true });
 
@@ -156,6 +156,7 @@ const HIDE = { accounts: ['pass'], pending_users: ['pass', 'password'] };
 function view(conn, c, d) {
   if ((c === 'acc_sessions' || c === 'acc_devices') && !isStaff(conn)) return {};
   if ((c === 'regid_auto' || c === 'regid_log') && !isStaff(conn)) return {};   // cấu hình tự kiểm tra quân đoàn (có thể chứa mã dịch vụ): chỉ Ban Quản Trị
+  if (c === 'private_chat' && d && d.abot === true && !isStaff(conn)) return {};   // hỏi – đáp với Bot Quản Lý: chỉ Ban Quản Trị
   if (c === 'media' && !isStaff(conn)) return d && d.u === conn.u ? d : {};   // video trong tin nhắn: thành viên chỉ thấy của mình   // phiên / thiết bị: chỉ Ban Quản Trị xem
   if (c === 'push_broadcast' && d && !isStaff(conn) && d.target && d.target !== 'all' && d.target !== conn.u) return { kind: d.kind, target: d.target, status: d.status, createdAt: d.createdAt };   // thông báo riêng của người khác: chỉ để app biết bỏ qua
   if (c === 'rps_rooms' && d && d.status === 'playing') {
@@ -1113,6 +1114,254 @@ function botTick() {
   if (n2 && n2.ts - Date.now() < 20000) setTimeout(botTick, Math.max(0, n2.ts - Date.now() + 500));
 }
 setInterval(botTick, 20000); setTimeout(botTick, 5000);
+
+/* ==================================================================================================
+   BOT QUẢN LÝ (hỏi – đáp): Quản trị viên / Quản lý nhắn "@bot <câu hỏi>" trong tin nhắn nội bộ (hoặc mở mục "Bot Quản Lý")
+   -> máy chủ tra số liệu ngay trong bộ nhớ, ghi câu hỏi + câu trả lời vào phòng riêng {người hỏi}_qd_bot. Chỉ người hỏi thấy.
+   Không cần mở trang Admin. Quản lý chỉ xem được mục đã được cấp quyền (accounts.permissions), giống trang Admin.
+   Không bao giờ đưa số tài khoản ngân hàng / mật khẩu vào câu trả lời.
+   ================================================================================================== */
+const ABOT_NAME = 'Bot Quản Lý', ABOT_RL = new Map(), ABOT_MAX = 300;
+const MGR_DEF_PERMS = ['dashboard', 'attendance', 'registration'];   // Quản lý chưa được cấp quyền riêng: giống trang Admin
+function abFold(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().replace(/\s+/g, ' ').trim(); }
+function abCan(conn, v) {
+  if (conn.local || conn.role === 'admin') return true;
+  if (conn.role !== 'manager') return false;
+  const a = findAccount(conn.u); if (!a) return false;
+  if (a.d.owner === true) return true;
+  const p = Array.isArray(a.d.permissions) ? a.d.permissions : MGR_DEF_PERMS;
+  return p.includes('all') || p.includes(v);
+}
+const AB_PERM_NAME = { attendance: 'Điểm danh', accounts: 'Tài khoản', registration: 'Định danh ID', approvals: 'Duyệt đăng ký', payout: 'Trả thưởng', pointshop: 'Cửa hàng điểm' };
+function abNoPerm(v) { return '🚫 Bạn chưa được cấp quyền mục "' + (AB_PERM_NAME[v] || v) + '". Nhờ Quản trị viên cấp quyền trong Admin > Tài khoản.'; }
+function abWhen(t) { if (!t) return ''; const p = vnParts(t), n = vnParts(Date.now()); return hm(t) + (dateKey(p) === dateKey(n) ? '' : ' ' + pad(p.d) + '/' + pad(p.m) + (p.y !== n.y ? '/' + p.y : '')); }
+function abAgo(t) {
+  if (!t) return 'chưa thấy hoạt động'; const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+  if (s < 60) return 'vừa xong'; if (s < 3600) return Math.floor(s / 60) + ' phút trước'; if (s < 86400) return Math.floor(s / 3600) + ' giờ trước';
+  return Math.floor(s / 86400) + ' ngày trước';
+}
+function abNum(t) { return t && typeof t === 'object' && typeof t._seconds === 'number' ? t._seconds * 1000 : t && typeof t === 'object' && typeof t.seconds === 'number' ? t.seconds * 1000 : +t || 0; }
+// Danh sách tên: @tên (bấm được trong khung chat) + giờ (nếu có)
+function abList(arr, fmt, empty) {
+  if (!arr.length) return empty || '— Không có ai —';
+  const shown = arr.slice(0, ABOT_MAX);
+  let s = shown.map(a => '@' + a.u + (fmt ? fmt(a) : '')).join(', ');
+  if (arr.length > shown.length) s += ' … và ' + (arr.length - shown.length) + ' người khác';
+  return s;
+}
+function abCfg() { const c = botCfg(); c.maxNames = ABOT_MAX; c.tag = true; c.showTime = true; return c; }
+// Ngày được hỏi: "hôm qua", "hôm kia", "5/12", "05/12/2026" (mặc định hôm nay)
+function abDay(t) {
+  const now = Date.now();
+  if (/\bhom kia\b/.test(t)) return now - 2 * DAY;
+  if (/\bhom qua\b/.test(t)) return now - DAY;
+  const m = /(?:^|\s|ngay\s?)(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2,4}))?(?!\d)/.exec(t);
+  if (m) {
+    const n = vnParts(now), d = +m[1], mo = +m[2]; let y = m[3] ? +m[3] : n.y; if (y < 100) y += 2000;
+    if (d >= 1 && d <= 31 && mo >= 1 && mo <= 12) {
+      let ts = Date.UTC(y, mo - 1, d) - VN + 12 * 3600e3;
+      if (!m[3] && ts > now + DAY) ts = Date.UTC(y - 1, mo - 1, d) - VN + 12 * 3600e3;   // "25/12" khi đang tháng 1 -> năm trước
+      return ts;
+    }
+  }
+  return 0;
+}
+// Điểm danh của 1 ngày bất kỳ (không có số liệu đăng nhập của ngày cũ)
+function abAttDay(cfg, at) {
+  const p = vnParts(at), d1 = dateVN(p), d2 = dateShow(p), ex = {}; cfg.exclude.forEach(u => { ex[u.toLowerCase()] = 1; });
+  const by = {}, accs = [];
+  for (const a of botList('accounts')) {
+    const u = String(a.user || '').trim(); if (!u || u === BOT || ex[u.toLowerCase()] || a.isBlocked === true) continue;
+    const role = a.role || (u === 'admin' ? 'admin' : 'user'); if (cfg.excludeStaff && (role === 'admin' || role === 'manager')) continue;
+    const o = { u }; accs.push(o); by[u] = o;
+  }
+  const att = {};
+  for (const x of botList('attendance')) { if (x.date !== d1 && x.date !== d2) continue; const u = x.userName; if (!u || !by[u]) continue; const ts = +x.timestamp || 0; if (!att[u] || ts < att[u].ts) att[u] = { ts }; }
+  const cmp = (a, b) => a.u.localeCompare(b.u, 'vi', { sensitivity: 'base' });
+  return { p, total: accs.length, att, attended: accs.filter(a => att[a.u]).sort((a, b) => att[a.u].ts - att[b.u].ts), missing: accs.filter(a => !att[a.u]).sort(cmp) };
+}
+// Tìm tài khoản theo tên đăng nhập / họ tên (không dấu)
+function abFind(tok) {
+  const raw = String(tok || '').replace(/^@/, '').trim(); if (!raw) return { list: [] };
+  const low = raw.toLowerCase(), f = abFold(raw), all = botList('accounts').filter(a => a.user && a.user !== BOT);
+  const ex = all.filter(a => String(a.user).toLowerCase() === low); if (ex.length) return { one: ex[0] };
+  const byName = all.filter(a => abFold(a.fullName || a.name) === f); if (byName.length === 1) return { one: byName[0] };
+  const part = all.filter(a => abFold(a.user).indexOf(f) >= 0 || (f.length >= 2 && abFold(a.fullName || a.name).indexOf(f) >= 0));
+  if (part.length === 1) return { one: part[0] };
+  return { list: part.slice(0, 15) };
+}
+function abProfile(conn, a) {
+  const u = a.user, now = Date.now(), p = vnParts(now), key = dateKey(p), role = a.role === 'admin' ? 'Quản trị viên' : a.role === 'manager' ? 'Quản lý' : 'Thành viên';
+  const on = a.online !== false && now - (+a.lastActive || 0) < 120000, L = [];
+  L.push('👤 @' + u + (a.fullName || a.name ? ' — ' + (a.fullName || a.name) : '') + (a.owner === true ? ' · Chủ hệ thống' : ''));
+  L.push('• Vai trò: ' + role + ' · ' + (on ? '🟢 Đang online' : '⚪ Hoạt động ' + abAgo(+a.lastActive || 0) + (a.lastActive ? ' (' + abWhen(+a.lastActive) + ')' : '')));
+  if (a.isBlocked === true) L.push('• Trạng thái: 🔒 Bị khóa' + (a.lockReason === 'security' ? ' (nghi gian lận)' : '') + (a.lockedAt ? ' từ ' + abWhen(+a.lockedAt) : '') + (a.unlockRequestedAt ? ' · đã xin mở khóa lúc ' + abWhen(+a.unlockRequestedAt) : ''));
+  else L.push('• Trạng thái: ✅ Bình thường');
+  if (abCan(conn, 'attendance')) {
+    const att = botList('attendance').filter(x => x.userName === u), today = att.filter(x => x.date === dateVN(p) || x.date === dateShow(p)).sort((x, y) => (+x.timestamp || 0) - (+y.timestamp || 0))[0];
+    const ll = a.lastLoginDate === key ? +a.lastLoginAt || 0 : 0, inToday = ll || (+a.lastActive || 0) >= dayStart(p);
+    L.push('• Hôm nay: ' + (today ? '✅ Đã điểm danh lúc ' + hm(+today.timestamp) : inToday ? '⚠️ Đã vào' + (ll ? ' lúc ' + hm(ll) : '') + ' nhưng CHƯA điểm danh' : '😴 Chưa vào app'));
+    const days = n => { const s = new Set(); for (const x of att) if ((+x.timestamp || 0) >= dayStart(vnParts(now - (n - 1) * DAY))) s.add(x.date); return s.size; };
+    L.push('• Điểm danh: 7 ngày ' + days(7) + '/7 · 30 ngày ' + days(30) + '/30' + (att.length ? ' · lần cuối ' + abWhen(Math.max(...att.map(x => +x.timestamp || 0))) : ''));
+  }
+  const nums = [['points', 'Điểm lì xì'], ['spins', 'Lượt quay'], ['tickets', 'Vé']].filter(k => a[k[0]] != null).map(k => k[1] + ': ' + fmtVN(a[k[0]]));
+  if (nums.length) L.push('• ' + nums.join(' · '));
+  if (abCan(conn, 'registration')) {
+    const r = botList('users').filter(x => x.submitter === u).sort((x, y) => (+y.timestamp || 0) - (+x.timestamp || 0))[0];
+    L.push('• ID game: ' + (!r ? '— Chưa khai' : r.gameId + (r.name ? ' (' + r.name + ')' : '') + ' · ' + (r.status === 'approved' ? '✅ đã duyệt' : r.status === 'not_in_guild' ? '❌ chưa vào quân đoàn' : '⏳ chờ duyệt')));
+  }
+  if (abCan(conn, 'payout')) { const b = getDoc('bank_info/' + u); L.push('• Ngân hàng: ' + (b && b.d && b.d.accNo ? '✅ Đã khai' + (b.d.bank ? ' (' + b.d.bank + ')' : '') : '— Chưa khai')); }
+  const inv = [a.invitedBy ? 'được @' + a.invitedBy + ' mời' : '', +a.inviteCount ? 'đã mời ' + a.inviteCount + ' người' : ''].filter(Boolean);
+  if (inv.length) L.push('• Mời bạn: ' + inv.join(' · '));
+  const c = abNum(a.created_at || a.createdAt); if (c) { const cp = vnParts(c); L.push('• Ngày tạo: ' + dateShow(cp)); }
+  return L.join('\n');
+}
+function abHelp(conn, short) {
+  const L = [short ? '🤔 Mình chưa hiểu câu này. Bạn thử một trong các lệnh sau:' : '🤖 BOT QUẢN LÝ — nhắn "@bot" kèm câu hỏi (có dấu hay không dấu đều được):', ''];
+  L.push('📊 @bot báo cáo — tổng quan hôm nay');
+  if (abCan(conn, 'attendance')) {
+    L.push('✅ @bot điểm danh — ai đã điểm danh (thêm "hôm qua" hoặc "5/12" để xem ngày khác)');
+    L.push('⚠️ @bot chưa điểm danh — ai chưa điểm danh');
+    L.push('😴 @bot chưa vào — ai chưa vào app hôm nay');
+    L.push('🟢 @bot online — ai đang online');
+    L.push('📅 @bot 7 ngày — điểm danh 7 ngày qua');
+  }
+  L.push('🔎 @bot tra @tên — xem nhanh 1 thành viên');
+  L.push('🔒 @bot bị khóa — tài khoản đang bị khóa');
+  L.push('📥 @bot việc cần duyệt — đơn đang chờ xử lý');
+  if (abCan(conn, 'registration')) L.push('🆔 @bot chưa khai id — ai chưa khai ID game');
+  if (abCan(conn, 'payout')) L.push('🏦 @bot chưa khai ngân hàng — ai chưa khai tài khoản ngân hàng');
+  L.push('🏆 @bot top điểm — 10 người nhiều điểm lì xì nhất');
+  L.push('', '🔐 Câu trả lời chỉ mình bạn thấy, không hiện cho thành viên.');
+  return L.join('\n');
+}
+function abPending(conn) {
+  const L = ['📥 VIỆC ĐANG CHỜ XỬ LÝ — ' + hm(Date.now()) + ' ' + dateShow(vnParts(Date.now())), ''];
+  let any = false;
+  const sec = (perm, icon, label, arr, fmt) => {
+    if (!abCan(conn, perm)) return;
+    if (arr.length) any = true;
+    L.push(icon + ' ' + label + ': ' + arr.length + (arr.length ? '\n' + arr.slice(0, 30).map(fmt).join('\n') + (arr.length > 30 ? '\n… và ' + (arr.length - 30) + ' đơn khác' : '') : ''));
+  };
+  sec('approvals', '📝', 'Đăng ký tài khoản mới', botList('pending_users').filter(x => x.status === 'pending'), x => '  • ' + (x.username || '?') + (x.fullName ? ' (' + x.fullName + ')' : '') + (abNum(x.createdAt) ? ' · ' + abWhen(abNum(x.createdAt)) : ''));
+  sec('registration', '🆔', 'Đơn ID game chờ duyệt', botList('users').filter(x => !x.status || x.status === 'pending').sort((a, b) => (+a.timestamp || 0) - (+b.timestamp || 0)), x => '  • @' + (x.submitter || '?') + ' — ID ' + x.gameId + (x.name ? ' (' + x.name + ')' : '') + (x.timestamp ? ' · ' + abWhen(+x.timestamp) : ''));
+  sec('payout', '💵', 'Đổi điểm ra tiền chờ chuyển', botList('point_cashout').filter(x => x.status === 'pending').sort((a, b) => (+a.timestamp || 0) - (+b.timestamp || 0)), x => '  • @' + x.user + ' — ' + fmtVN(x.amount) + 'đ' + (x.timestamp ? ' · ' + abWhen(+x.timestamp) : ''));
+  sec('pointshop', '🎁', 'Đơn đổi quà chờ giao', botList('shop_orders').filter(x => x.status === 'pending').sort((a, b) => (+a.time || 0) - (+b.time || 0)), x => '  • @' + x.user + ' — ' + (x.qty > 1 ? x.qty + '× ' : '') + (x.itemName || x.itemId || 'quà') + (x.time ? ' · ' + abWhen(+x.time) : ''));
+  sec('accounts', '🔓', 'Xin mở khóa tài khoản', botList('accounts').filter(x => x.isBlocked === true && x.unlockRequestedAt), x => '  • @' + x.user + ' · xin lúc ' + abWhen(+x.unlockRequestedAt));
+  if (!any) L.push('', '🎉 Không còn việc nào đang chờ.');
+  return L.join('\n');
+}
+function abOverview(conn) {
+  const cfg = abCfg(), d = collect(cfg, Date.now()), pct = d.total ? Math.round(d.attended.length * 1000 / d.total) / 10 : 0, L = [];
+  L.push('📊 TỔNG QUAN — ' + WD[d.p.wd] + ', ' + dateShow(d.p) + ' · lúc ' + hm(d.at));
+  L.push('👥 ' + d.total + ' thành viên' + (cfg.excludeStaff ? ' (không tính Ban Quản Trị)' : ''));
+  if (abCan(conn, 'attendance')) {
+    L.push('✅ Đã điểm danh: ' + d.attended.length + '/' + d.total + ' (' + String(pct).replace('.', ',') + '%)');
+    L.push('🔐 Đã vào hôm nay: ' + d.loggedIn.length + ' · ⚠️ vào nhưng chưa điểm danh: ' + d.loginNoAtt.length);
+    L.push('😴 Chưa vào app: ' + d.noLogin.length + ' · 🟢 Đang online: ' + d.online);
+  }
+  L.push('🔒 Bị khóa: ' + d.locked.length);
+  if (abCan(conn, 'registration') && d.idOk) L.push('🆔 Đã khai ID: ' + d.idDone.length + '/' + d.total + (d.idNew.length ? ' · hôm nay +' + d.idNew.length : ''));
+  if (abCan(conn, 'payout') && d.bkOk) L.push('🏦 Đã khai ngân hàng: ' + d.bkDone.length + '/' + d.total + (d.bkNew.length ? ' · hôm nay +' + d.bkNew.length : ''));
+  const w = [];
+  if (abCan(conn, 'approvals')) { const n = botList('pending_users').filter(x => x.status === 'pending').length; if (n) w.push(n + ' đăng ký mới'); }
+  if (abCan(conn, 'registration')) { const n = botList('users').filter(x => !x.status || x.status === 'pending').length; if (n) w.push(n + ' đơn ID'); }
+  if (abCan(conn, 'payout')) { const n = botList('point_cashout').filter(x => x.status === 'pending').length; if (n) w.push(n + ' đơn rút tiền'); }
+  if (abCan(conn, 'pointshop')) { const n = botList('shop_orders').filter(x => x.status === 'pending').length; if (n) w.push(n + ' đơn quà'); }
+  L.push('', w.length ? '📥 Đang chờ xử lý: ' + w.join(' · ') + ' → nhắn "@bot việc cần duyệt"' : '📥 Không có đơn nào đang chờ 🎉');
+  L.push('', '💡 Xem danh sách: "@bot điểm danh", "@bot chưa điểm danh", "@bot online"…');
+  return L.join('\n');
+}
+function abWeek(conn) {
+  if (!abCan(conn, 'attendance')) return abNoPerm('attendance');
+  const cfg = abCfg(), L = ['📅 ĐIỂM DANH 7 NGÀY QUA', ''];
+  for (let i = 6; i >= 0; i--) {
+    const r = abAttDay(cfg, Date.now() - i * DAY), pct = r.total ? Math.round(r.attended.length * 100 / r.total) : 0;
+    const bar = '▓'.repeat(Math.round(pct / 10)) + '░'.repeat(10 - Math.round(pct / 10));
+    L.push((i === 0 ? 'Hôm nay ' : ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][r.p.wd] + ' ' + pad(r.p.d) + '/' + pad(r.p.m)) + '  ' + bar + '  ' + r.attended.length + '/' + r.total + ' (' + pct + '%)');
+  }
+  return L.join('\n');
+}
+// Trả lời 1 câu hỏi -> chuỗi văn bản
+function abAnswer(conn, q) {
+  const raw = String(q || '').replace(/^\s*@?bot\b\s*(qu[aả]n\s*l[yýiíì])?\s*[:,\-–]?\s*/i, '').trim();
+  const t = abFold(raw), has = re => re.test(t);
+  if (!t || has(/^(help|giup|tro giup|huong dan|lenh|menu|\?+|hi|hello|chao)( |$)/)) return abHelp(conn);
+  const at = abDay(t), today = !at || dateKey(vnParts(at)) === dateKey(vnParts(Date.now()));
+  // Tra 1 người: "@bot tra @tên", "@bot @tên", "@bot xem Tuấn"
+  const showFind = (f, who) => f.one ? abProfile(conn, f.one)
+    : f.list.length ? '🔎 Có ' + f.list.length + ' tài khoản gần giống "' + who + '":\n' + f.list.map(a => '  • @' + a.user + (a.fullName ? ' — ' + a.fullName : '')).join('\n') + '\n\nNhắn "@bot tra @tên" với đúng tên để xem chi tiết.'
+    : '🔎 Không tìm thấy tài khoản nào tên "' + who + '".';
+  const tag = /(?:^|\s)@([^\s@,;:!?()]+)/.exec(raw);
+  if (tag && !/^(all|tatca)$/i.test(tag[1])) return showFind(abFind(tag[1]), tag[1]);
+  const cmd = /^(tra cuu|tra|xem|thong tin|tim|check|kiem tra|info|ho so)\s+(.+)$/.exec(t);
+  if (cmd) { const who = raw.split(/\s+/).slice(cmd[1].split(' ').length).join(' '), f = abFind(who); if (f.one || f.list.length || /^(tra|tra cuu|tim|thong tin|ho so|info)$/.test(cmd[1])) return showFind(f, who); }
+  if (has(/(cho duyet|can duyet|duyet|viec|can xu ly|ton dong|dang cho|pending)/)) return abPending(conn);
+  if (has(/(rut tien|doi tien|cashout|chuyen tien)/)) { if (!abCan(conn, 'payout')) return abNoPerm('payout'); return abPending(conn); }
+  if (has(/(don qua|doi qua|shop|cua hang)/)) { if (!abCan(conn, 'pointshop')) return abNoPerm('pointshop'); return abPending(conn); }
+  if (has(/(7 ngay|bay ngay|tuan nay|tuan qua|ca tuan|1 tuan|mot tuan|theo tuan|^tuan$|thong ke ngay)/)) return abWeek(conn);
+  const cfg = abCfg();
+  if (has(/khoa/)) {
+    const d = collect(cfg, Date.now());
+    return '🔒 TÀI KHOẢN BỊ KHÓA: ' + d.locked.length + '\n' + (d.locked.length ? d.locked.map(x => { const a = (findAccount(x.u) || {}).d || {}; return '  • @' + x.u + (x.why ? ' (' + x.why + ')' : '') + (a.lockedAt ? ' · từ ' + abWhen(+a.lockedAt) : '') + (a.unlockRequestedAt ? ' · đã xin mở khóa' : ''); }).join('\n') : '— Không có tài khoản nào bị khóa —');
+  }
+  if (has(/(khai id|\bid\b|dinh danh|id game)/)) {
+    if (!abCan(conn, 'registration')) return abNoPerm('registration');
+    const d = collect(cfg, Date.now());
+    return '🆔 KHAI BÁO ID: ' + d.idDone.length + '/' + d.total + ' đã khai' + (d.idNew.length ? '\n🆕 Mới khai hôm nay: ' + abList(d.idNew, a => ' (' + hm(d.idTs[a.u].ts) + ')') : '') + '\n⏳ Chưa khai: ' + d.idMissing.length + '\n' + abList(d.idMissing, null, 'Tất cả đã khai 🎉');
+  }
+  if (has(/(ngan hang|bank|stk|so tai khoan)/)) {
+    if (!abCan(conn, 'payout')) return abNoPerm('payout');
+    const d = collect(cfg, Date.now());
+    return '🏦 KHAI BÁO NGÂN HÀNG: ' + d.bkDone.length + '/' + d.total + ' đã khai' + (d.bkNew.length ? '\n🆕 Mới khai hôm nay: ' + abList(d.bkNew) : '') + '\n⏳ Chưa khai: ' + d.bkMissing.length + '\n' + abList(d.bkMissing, null, 'Tất cả đã khai 🎉');
+  }
+  if (has(/(top|xep hang|bxh|diem cao|nhieu diem)/)) {
+    const top = botList('accounts').filter(a => a.user && a.user !== BOT && a.isBlocked !== true && !(cfg.excludeStaff && (a.role === 'admin' || a.role === 'manager'))).sort((a, b) => (+b.points || 0) - (+a.points || 0)).slice(0, 10);
+    return '🏆 TOP 10 ĐIỂM LÌ XÌ\n' + (top.length ? top.map((a, i) => (['🥇', '🥈', '🥉'][i] || ' ' + (i + 1) + '.') + ' @' + a.user + ' — ' + fmtVN(a.points)).join('\n') : '— Chưa có ai —');
+  }
+  const attQ = has(/(diem danh|\bdd\b|cham cong|vang|chua vao|chua dang nhap|chua login|online|truc tuyen|dang on|dang nhap|da vao|login)/);
+  if (attQ && !abCan(conn, 'attendance')) return abNoPerm('attendance');
+  if (attQ && !today) {   // ngày cũ: chỉ có số liệu điểm danh
+    const r = abAttDay(cfg, at), dn = WD[r.p.wd] + ', ' + dateShow(r.p);
+    if (has(/chua|vang/)) return '⚠️ CHƯA ĐIỂM DANH — ' + dn + ': ' + r.missing.length + '/' + r.total + '\n' + abList(r.missing, null, 'Tất cả đã điểm danh 🎉');
+    return '✅ ĐÃ ĐIỂM DANH — ' + dn + ': ' + r.attended.length + '/' + r.total + '\n' + abList(r.attended, a => ' (' + hm(r.att[a.u].ts) + ')', '— Chưa ai điểm danh —');
+  }
+  if (attQ) {
+    const d = collect(cfg, Date.now()), hd = ' — hôm nay ' + dateShow(d.p) + ', lúc ' + hm(d.at);
+    if (has(/(online|truc tuyen|dang on)/)) {
+      const now = Date.now(), on = botList('accounts').filter(a => a.user && a.user !== BOT && a.online !== false && now - (+a.lastActive || 0) < 120000).sort((a, b) => String(a.user).localeCompare(String(b.user), 'vi'));
+      return '🟢 ĐANG ONLINE: ' + on.length + '\n' + abList(on.map(a => ({ u: a.user, r: a.role })), a => a.r === 'admin' || a.r === 'manager' ? ' (BQT)' : '', '— Không ai online —');
+    }
+    if (has(/(chua vao|chua dang nhap|chua login|vang)/)) return '😴 CHƯA VÀO APP' + hd + ': ' + d.noLogin.length + '/' + d.total + '\n' + abList(d.noLogin, null, 'Ai cũng đã vào 🎉');
+    if (has(/chua (diem danh|dd|cham cong)/)) return '⚠️ CHƯA ĐIỂM DANH' + hd + ': ' + (d.total - d.attended.length) + '/' + d.total + '\n\n🔐 Đã vào nhưng chưa điểm danh (' + d.loginNoAtt.length + '):\n' + abList(d.loginNoAtt, null, '— Không có —') + '\n\n😴 Chưa vào app (' + d.noLogin.length + '):\n' + abList(d.noLogin, null, '— Không có —');
+    if (has(/(diem danh|\bdd\b|cham cong)/)) return '✅ ĐÃ ĐIỂM DANH' + hd + ': ' + d.attended.length + '/' + d.total + '\n' + abList(d.attended, a => ' (' + hm(d.att[a.u].ts) + ')', '— Chưa ai điểm danh —');
+    return '🔐 ĐÃ VÀO APP' + hd + ': ' + d.loggedIn.length + '/' + d.total + '\n' + abList(d.loggedIn, null, '— Chưa ai vào —');
+  }
+  if (has(/(bao cao|tong quan|tong hop|hom nay|tinh hinh|thong ke|so lieu|status)/)) return abOverview(conn);
+  // Gõ thẳng tên 1 người
+  if (raw.split(/\s+/).length <= 3) { const f = abFind(raw); if (f.one) return abProfile(conn, f.one); }
+  return abHelp(conn, true);
+}
+function actBotAsk(conn, a) {
+  if (!conn.u || !isStaff(conn) || conn.local) throw err('permission-denied', 'STAFF');
+  const q = String(a.q || '').replace(/\r/g, '').trim().slice(0, 500);
+  if (!q) throw err('invalid-argument', 'EMPTY');
+  const now = Date.now(), rl = (ABOT_RL.get(conn.u) || []).filter(t => now - t < 60000);
+  if (rl.length >= 20) throw err('resource-exhausted', 'RATE');
+  rl.push(now); ABOT_RL.set(conn.u, rl);
+  let text;
+  try { text = abAnswer(conn, q); } catch (e) { console.error('[bot quản lý]', e); text = '⚠️ Bot gặp lỗi khi tra số liệu: ' + String(e.message || e).slice(0, 150) + '\nThử lại sau ít phút nhé.'; }
+  text = String(text).slice(0, 30000);
+  const room = [conn.u, BOT].sort().join('_'), qid = actId(), aid = actId();
+  const base = { conversationId: room, imageUrl: null, heart: false, hearts: [], readBy: [], abot: true };
+  commit([
+    { op: 'set', path: 'private_chat/' + qid, data: Object.assign({}, base, { from: conn.u, to: BOT, text: q, time: now, read: true, readTime: now + 1 }) },
+    { op: 'set', path: 'private_chat/' + aid, data: Object.assign({}, base, { from: BOT, to: conn.u, text, time: now + 1, read: false, bot: true, botName: ABOT_NAME }) }
+  ], null, ACT_LOCAL);
+  return { ok: true, room, id: aid };
+}
+// Dọn bộ đếm chống spam
+setInterval(() => { const now = Date.now(); for (const [u, l] of ABOT_RL) if (!l.some(t => now - t < 60000)) ABOT_RL.delete(u); }, 120000);
 
 /* Thông báo app qua VPS: trạng thái cho Admin > Thông báo app (settings/push_server) = máy nào đang giữ kết nối nền (app QDLink) */
 let LINK_SIG = '', LINK_AT = 0;
@@ -2447,6 +2696,7 @@ const ACTS = { 'shop.buy': actShopBuy, 'cashout': actCashout, 'gift.turns': actG
   'task.login': actTaskLogin, 'att.check': actAttend, 'invite.use': actInvite, 'gift.claim': actGiftClaim, 'con.wind': actConWind, 'con.free': actConFree, 'con.throw': actConThrow,
   'rps.find': actRpsFind, 'rps.ping': actRpsPing, 'rps.move': actRpsMove, 'rps.leave': actRpsLeave, 'acc.unlockReq': actUnlockReq, 'acc.unlock': actUnlock, 'video.share': actVideoShare, 'video.remove': actVideoRemove,
   'media.check': actMediaCheck, 'media.del': actMediaDel, 'media.stats': actMediaStats, 'media.clear': actMediaClear,
+  'bot.ask': actBotAsk,
   'lang.join': actLangJoin, 'lang.move': actLangMove, 'lang.say': actLangSay, 'lang.emo': actLangEmo, 'lang.look': actLangLook, 'lang.ping': actLangPing, 'lang.leave': actLangLeave };
 function act(conn, fn, a) {
   const f = ACTS[fn];

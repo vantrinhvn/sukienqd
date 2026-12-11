@@ -74,6 +74,8 @@
                 return { u: u, name: name, nick: n, on: online(u), s: score };
             }).filter(function (x) { return x.s > 0; }).sort(function (x, y) { return (y.s - x.s) || ((y.on ? 1 : 0) - (x.on ? 1 : 0)) || x.u.localeCompare(y.u, 'vi', { sensitivity: 'base' }); }).slice(0, 60);
             if (staff() && (!nq || 'all'.indexOf(nq) === 0 || 'tatca'.indexOf(nq) === 0)) out.unshift({ u: 'all', all: true });
+            // Ban Quản Trị: @bot = hỏi Bot Quản Lý (trả lời riêng, không gửi vào Kênh Chung)
+            if (staff() && window.QDAdminBot && (!nq || 'bot'.indexOf(nq) === 0 || 'quan ly'.indexOf(nq) === 0 || 'tro ly'.indexOf(nq) === 0)) out.unshift({ u: 'bot', bot: true });
             return out;
         }
         function hi(text, q) {
@@ -91,13 +93,14 @@
             }
             var av = function (x) {
                 if (x.all) return '<span class="qd-at-all">@</span>';
+                if (x.bot) return '<span class="qd-at-all" style="background:linear-gradient(135deg,#f59e0b,#b45309)">🤖</span>';
                 var dn = x.nick || x.u, inner = window.Avatar && window.Avatar.inner ? window.Avatar.inner((S().avatars || {})[x.u], dn) : esc(dn.charAt(0).toUpperCase());
                 return '<div class="avatar-circle">' + inner + (x.on ? '<span class="qd-at-dot"></span>' : '') + '</div>';
             };
             pop.innerHTML = '<div class="qd-at-h">Nhắc tên trong Kênh Chung</div>' + (list.length ? list.map(function (x, i) {
-                var main = x.all ? 'Tất cả mọi người' : (x.nick || x.name || x.u), sub = x.all ? '@All · nhắc cả Kênh Chung' : '@' + x.u + (x.name && main !== x.name ? ' · ' + x.name : '') + (x.on ? ' · đang online' : '');
+                var main = x.bot ? 'Bot Quản Lý' : x.all ? 'Tất cả mọi người' : (x.nick || x.name || x.u), sub = x.bot ? '@bot · hỏi nhanh số liệu, chỉ bạn thấy' : x.all ? '@All · nhắc cả Kênh Chung' : '@' + x.u + (x.name && main !== x.name ? ' · ' + x.name : '') + (x.on ? ' · đang online' : '');
                 return '<button type="button" class="qd-at-it' + (i === idx ? ' on' : '') + '" role="option" aria-selected="' + (i === idx) + '" data-i="' + i + '">' + av(x)
-                    + '<span class="nm"><b>' + hi(main, q) + '</b><span>' + (x.all ? esc(sub) : hi(sub, q)) + '</span></span></button>';
+                    + '<span class="nm"><b>' + (x.bot ? esc(main) : hi(main, q)) + '</b><span>' + (x.all || x.bot ? esc(sub) : hi(sub, q)) + '</span></span></button>';
             }).join('') : '<div class="qd-at-empty">Không có ai tên "' + esc(q) + '"</div>');
             var on = pop.querySelector('.qd-at-it.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest' });
         }
@@ -111,7 +114,7 @@
         }
         function choose(i) {
             var x = list[i], el = inp(); if (!x || !el || !rng) return close();
-            var tag = '@' + (x.all ? 'All' : x.u) + ' ', v = el.value;
+            var tag = '@' + (x.all ? 'All' : x.bot ? 'bot' : x.u) + ' ', v = el.value;
             el.value = v.slice(0, rng[0]) + tag + v.slice(rng[1]).replace(/^ /, '');
             var c = rng[0] + tag.length; close(); el.focus();
             try { el.setSelectionRange(c, c); } catch (e) {}
