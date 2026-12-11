@@ -18,7 +18,7 @@ const { DatabaseSync } = require('node:sqlite');
 const PORT = +process.env.PORT || 8787;
 const DATA = process.env.DATA || path.join(__dirname, 'data');
 const BK = path.join(DATA, 'backup');
-const VER = 'qd-vps-34';
+const VER = 'qd-vps-35';
 const SRC_URL = 'https://raw.githubusercontent.com/vantrinhvn/sukienqd/main/vps/server.js';
 fs.mkdirSync(BK, { recursive: true });
 
@@ -1232,6 +1232,7 @@ function abHelp(conn, short) {
   if (abCan(conn, 'registration')) L.push('🆔 @bot chưa khai id — ai chưa khai ID game');
   if (abCan(conn, 'payout')) L.push('🏦 @bot chưa khai ngân hàng — ai chưa khai tài khoản ngân hàng');
   L.push('🏆 @bot top điểm — 10 người nhiều điểm lì xì nhất');
+  if (abIsAdmin(conn)) L.push('', '⚙️ @bot lệnh admin — khóa / mở khóa, duyệt đơn, bật tắt báo cáo, đăng thông báo…');
   L.push('', '🔐 Câu trả lời chỉ mình bạn thấy, không hiện cho thành viên.');
   return L.join('\n');
 }
@@ -1245,7 +1246,7 @@ function abPending(conn) {
   };
   sec('approvals', '📝', 'Đăng ký tài khoản mới', botList('pending_users').filter(x => x.status === 'pending'), x => '  • ' + (x.username || '?') + (x.fullName ? ' (' + x.fullName + ')' : '') + (abNum(x.createdAt) ? ' · ' + abWhen(abNum(x.createdAt)) : ''));
   sec('registration', '🆔', 'Đơn ID game chờ duyệt', botList('users').filter(x => !x.status || x.status === 'pending').sort((a, b) => (+a.timestamp || 0) - (+b.timestamp || 0)), x => '  • @' + (x.submitter || '?') + ' — ID ' + x.gameId + (x.name ? ' (' + x.name + ')' : '') + (x.timestamp ? ' · ' + abWhen(+x.timestamp) : ''));
-  sec('payout', '💵', 'Đổi điểm ra tiền chờ chuyển', botList('point_cashout').filter(x => x.status === 'pending').sort((a, b) => (+a.timestamp || 0) - (+b.timestamp || 0)), x => '  • @' + x.user + ' — ' + fmtVN(x.amount) + 'đ' + (x.timestamp ? ' · ' + abWhen(+x.timestamp) : ''));
+  sec('payout', '💵', 'Đổi điểm ra tiền chờ chuyển', botList('point_cashout').filter(x => x.status === 'pending' && !x.refunded && !getDoc('payouts/point_cashout_' + x._id)).sort((a, b) => (+a.timestamp || 0) - (+b.timestamp || 0)), x => '  • @' + x.user + ' — ' + fmtVN(x.amount) + 'đ' + (x.timestamp ? ' · ' + abWhen(+x.timestamp) : ''));
   sec('pointshop', '🎁', 'Đơn đổi quà chờ giao', botList('shop_orders').filter(x => x.status === 'pending').sort((a, b) => (+a.time || 0) - (+b.time || 0)), x => '  • @' + x.user + ' — ' + (x.qty > 1 ? x.qty + '× ' : '') + (x.itemName || x.itemId || 'quà') + (x.time ? ' · ' + abWhen(+x.time) : ''));
   sec('accounts', '🔓', 'Xin mở khóa tài khoản', botList('accounts').filter(x => x.isBlocked === true && x.unlockRequestedAt), x => '  • @' + x.user + ' · xin lúc ' + abWhen(+x.unlockRequestedAt));
   if (!any) L.push('', '🎉 Không còn việc nào đang chờ.');
@@ -1266,7 +1267,7 @@ function abOverview(conn) {
   const w = [];
   if (abCan(conn, 'approvals')) { const n = botList('pending_users').filter(x => x.status === 'pending').length; if (n) w.push(n + ' đăng ký mới'); }
   if (abCan(conn, 'registration')) { const n = botList('users').filter(x => !x.status || x.status === 'pending').length; if (n) w.push(n + ' đơn ID'); }
-  if (abCan(conn, 'payout')) { const n = botList('point_cashout').filter(x => x.status === 'pending').length; if (n) w.push(n + ' đơn rút tiền'); }
+  if (abCan(conn, 'payout')) { const n = botList('point_cashout').filter(x => x.status === 'pending' && !x.refunded && !getDoc('payouts/point_cashout_' + x._id)).length; if (n) w.push(n + ' đơn rút tiền'); }
   if (abCan(conn, 'pointshop')) { const n = botList('shop_orders').filter(x => x.status === 'pending').length; if (n) w.push(n + ' đơn quà'); }
   L.push('', w.length ? '📥 Đang chờ xử lý: ' + w.join(' · ') + ' → nhắn "@bot việc cần duyệt"' : '📥 Không có đơn nào đang chờ 🎉');
   L.push('', '💡 Xem danh sách: "@bot điểm danh", "@bot chưa điểm danh", "@bot online"…');
@@ -1283,9 +1284,215 @@ function abWeek(conn) {
   return L.join('\n');
 }
 // Trả lời 1 câu hỏi -> chuỗi văn bản
+/* ---------- BOT QUẢN LÝ: LỆNH THAO TÁC (chỉ Quản trị viên) ----------
+   Ghi dữ liệu giống hệt trang Admin (cùng trường, cùng nhật ký admin_logs). Việc xóa / từ chối / hoàn điểm: bot hỏi lại, trả lời "ok" trong 2 phút mới làm.
+   Lệnh: khóa @tên [lý do] · mở khóa @tên · duyệt đăng ký <tên> · từ chối đăng ký <tên> · duyệt id @tên · trả id @tên
+         đã chuyển @tên · không trả @tên · đã trao quà @tên · từ chối quà @tên
+         bật báo cáo · tắt báo cáo · giờ báo cáo 20:00, 21:30 · gửi báo cáo · thông báo <nội dung> */
+const ABOT_PEND = new Map(), ABOT_PEND_MS = 120000;
+const AB_OK = /^(ok|oke|okay|oki|okie|okela|okla|uh|u|um|co|yes|y|dong y|xac nhan|lam di|lam luon|chot|duyet)[.!]*$/;
+const AB_NO = /^(huy|thoi|khong|ko|k|no|dung|bo qua|cancel)[.!]*$/;
+function abIsAdmin(conn) { return conn.role === 'admin'; }
+function abLog(conn, action, detail, user) {
+  return { op: 'set', path: 'admin_logs/' + actId(), data: { type: 'admin_bot', action, user: user || '(Bot Quản Lý)', by: conn.u || '', detail: String(detail || '').slice(0, 400), timestamp: Date.now(), via: 'bot' } };
+}
+function abAcc(tok) {   // tài khoản đúng 1 người (theo tên đăng nhập / họ tên)
+  const f = abFind(tok);
+  if (f.one) { const a = findAccount(f.one.user); return a ? { id: a.id, d: a.d } : null; }
+  return { err: f.list.length ? 'Có ' + f.list.length + ' tài khoản gần giống "' + tok + '": ' + f.list.slice(0, 8).map(a => '@' + a.user).join(', ') + ' — ghi đúng tên đăng nhập nhé.' : 'Không tìm thấy tài khoản "' + tok + '".' };
+}
+function abCashPending(u) {   // đơn đổi điểm ra tiền chưa chuyển / chưa từ chối của 1 người
+  return botList('point_cashout').filter(x => x.user === u && x.status === 'pending' && !x.refunded && !getDoc('payouts/point_cashout_' + x._id)).sort((a, b) => (+a.timestamp || 0) - (+b.timestamp || 0));
+}
+function abPush(u, title, body, now, kind) { return { op: 'set', path: 'push_broadcast/' + actId(), data: { title, body, image: '', target: u, status: 'pending', createdAt: now, by: 'vps', kind: kind || 'admin_bot' } }; }
+function abDone(W, msg) { return { W, msg }; }
+// Tạo việc cần làm: { desc (mô tả), confirm (cần "ok"), run() -> { W: lệnh ghi, msg } }
+function abPlan(conn, raw, t) {
+  const now = Date.now(), me = conn.u, words = raw.split(/\s+/), nw = s => s.trim().split(/\s+/).length;   // nw(m[0]) = số chữ của lệnh + tên
+  let m;
+  // --- Khóa / mở khóa ---
+  if ((m = /^mo khoa\s+(?:tai khoan\s+|tk\s+)?(\S+)/.exec(t))) {
+    const a = abAcc(m[1]); if (!a || a.err) return { err: a ? a.err : 'Không tìm thấy tài khoản' };
+    if (a.d.isBlocked !== true) return { err: '@' + a.d.user + ' đang không bị khóa.' };
+    return { desc: 'mở khóa tài khoản @' + a.d.user, run: () => abDone([
+      { op: 'update', path: 'accounts/' + a.id, data: { isBlocked: false, unlockedAt: now, lockReason: null, lockNote: null, lockedAt: null, unlockRequestedAt: null } },
+      abLog(conn, 'unlock', 'Mở khóa qua Bot Quản Lý', a.d.user)], '🔓 Đã mở khóa @' + a.d.user + '.') };
+  }
+  if ((m = /^(tam khoa|khoa)\s+(?:tai khoan\s+|tk\s+)?(\S+)/.exec(t))) {
+    const n = nw(m[0]), a = abAcc(m[2]); if (!a || a.err) return { err: a ? a.err : 'Không tìm thấy tài khoản' };
+    if (a.d.user === me) return { err: 'Không tự khóa tài khoản của mình được.' };
+    if (a.d.owner === true) return { err: '@' + a.d.user + ' là Chủ hệ thống, không khóa được.' };
+    if (a.d.isBlocked === true) return { err: '@' + a.d.user + ' đang bị khóa rồi.' };
+    const why = words.slice(n).join(' ').replace(/^(vi|vì|ly do|lý do)[:\s]+/i, '').trim().slice(0, 200);
+    return { desc: 'khóa tài khoản @' + a.d.user + (why ? ' (lý do: ' + why + ')' : ''), run: () => abDone([
+      { op: 'update', path: 'accounts/' + a.id, data: Object.assign({ isBlocked: true, lockedAt: now, lockReason: 'manual', unlockRequestedAt: null }, why ? { lockNote: why } : {}) },
+      abLog(conn, 'lock', 'Khóa qua Bot Quản Lý' + (why ? ': ' + why : ''), a.d.user)], '🔒 Đã khóa @' + a.d.user + (why ? ' — lý do: ' + why : '') + '. Mở lại: "@bot mở khóa @' + a.d.user + '".') };
+  }
+  // --- Đăng ký tài khoản mới (pending_users) ---
+  if ((m = /^(duyet|tu choi|xoa|huy)\s+(don\s+)?(dang ky|dk|dang ki)\s+(\S+)/.exec(t))) {
+    const name = m[4].replace(/^@/, ''), low = name.toLowerCase();
+    const p = botList('pending_users').find(x => x.status === 'pending' && String(x.username || '').toLowerCase() === low);
+    if (!p) return { err: 'Không có đơn đăng ký nào đang chờ của "' + name + '". Xem danh sách: "@bot việc cần duyệt".' };
+    if (m[1] === 'duyet') {
+      if (!/^[A-Za-z0-9_.\-]{3,24}$/.test(String(p.username || ''))) return { err: 'Tên đăng nhập "' + p.username + '" có ký tự không hợp lệ — nên từ chối đơn này.' };
+      if (findAccount(p.username)) return { err: 'Tên "' + p.username + '" đã có tài khoản rồi.' };
+      if (!p.password) return { err: 'Đơn của ' + p.username + ' không có mật khẩu — duyệt trong trang Admin nhé.' };
+      return { desc: 'duyệt đăng ký tài khoản ' + p.username, run: () => abDone([
+        { op: 'set', path: 'accounts/' + actId(), data: { user: p.username, pass: p.password, role: 'user', fullName: String(p.fullName || '').replace(/[<>]/g, '').trim().slice(0, 40), lastActive: 0, isBlocked: false, points: 0, spins: 0, tickets: 0, created_at: now } },
+        { op: 'update', path: 'pending_users/' + p._id, data: { status: 'approved', approvedAt: now, approvedBy: me } },
+        abLog(conn, 'approve_user', 'Duyệt đăng ký qua Bot Quản Lý', p.username)], '✅ Đã duyệt và tạo tài khoản @' + p.username + (p.fullName ? ' (' + p.fullName + ')' : '') + '.') };
+    }
+    return { confirm: true, desc: 'TỪ CHỐI và XÓA đơn đăng ký của ' + p.username + (p.fullName ? ' (' + p.fullName + ')' : ''), run: () => abDone([
+      { op: 'delete', path: 'pending_users/' + p._id }, abLog(conn, 'reject_user', 'Từ chối đăng ký qua Bot Quản Lý', p.username)], '🗑️ Đã từ chối và xóa đơn đăng ký của ' + p.username + '.') };
+  }
+  // --- Đơn ID game (users) ---
+  if ((m = /^(duyet|xac thuc|tra lai|tra|tu choi)\s+(don\s+)?id\s+(\S+)/.exec(t))) {
+    const a = abAcc(m[3]); if (!a || a.err) return { err: a ? a.err : 'Không tìm thấy tài khoản' };
+    const u = a.d.user, r = botList('users').filter(x => x.submitter === u).sort((x, y) => (+y.timestamp || 0) - (+x.timestamp || 0))[0];
+    if (!r) return { err: '@' + u + ' chưa gửi đơn ID game nào.' };
+    const yes = m[1] === 'duyet' || m[1] === 'xac thuc';
+    if (yes && r.status === 'approved') return { err: 'ID của @' + u + ' đã được xác thực rồi.' };
+    const x = { submitter: u, gameId: r.gameId, name: r.name || '' };
+    if (yes) return { desc: 'xác thực ID ' + r.gameId + ' của @' + u, run: () => abDone([
+      { op: 'update', path: 'users/' + r._id, data: { status: 'approved', inGuild: true, returned: false, approvedBy: me, approvedAt: now, checkedBy: me, checkedAt: now } },
+      { op: 'set', path: 'admin_logs/' + actId(), data: { type: 'regid', action: 'approve', user: u, gameId: x.gameId, name: x.name, by: me, timestamp: now, via: 'bot' } },
+      abPush(u, '✅ ID game đã được xác thực', 'Ban Quản Trị đã xác nhận bạn trong Quân Đoàn. ID ' + x.gameId + ' (' + x.name + ') đã được hệ thống xác thực.', now, 'regid')],
+      '✅ Đã xác thực ID ' + r.gameId + (r.name ? ' (' + r.name + ')' : '') + ' của @' + u + ' và báo cho thành viên.') };
+    return { confirm: true, desc: 'TRẢ LẠI đơn ID ' + r.gameId + ' của @' + u + ' (chưa vào quân đoàn)', run: () => abDone([
+      { op: 'update', path: 'users/' + r._id, data: { status: 'not_in_guild', inGuild: false, returned: true, checkedBy: me, checkedAt: now } },
+      { op: 'set', path: 'admin_logs/' + actId(), data: { type: 'regid', action: 'not_in_guild', user: u, gameId: x.gameId, name: x.name, by: me, timestamp: now, via: 'bot' } },
+      abPush(u, '🚫 Đơn ID game bị trả lại', 'Ban Quản Trị chưa thấy nhân vật ' + x.name + ' (ID ' + x.gameId + ') trong Quân Đoàn. Hãy xin vào Quân Đoàn trong Free Fire, rồi mở Đăng ký ID game gửi lại đơn.', now, 'regid')],
+      '↩️ Đã trả đơn ID của @' + u + ' (chưa vào quân đoàn) và báo cho thành viên.') };
+  }
+  // --- Đổi điểm ra tiền (point_cashout + payouts) ---
+  if ((m = /^(da chuyen tien|da chuyen khoan|da chuyen|da tra tien|da ck|da thanh toan)\s+(?:cho\s+)?(\S+)/.exec(t)) || (m = /^(khong tra tien|khong tra|tu choi rut tien|tu choi rut|tu choi tien|huy rut|khong duyet rut)\s+(?:cho\s+|cua\s+)?(\S+)/.exec(t))) {
+    const pay = /^da /.test(m[1]), a = abAcc(m[2]); if (!a || a.err) return { err: a ? a.err : 'Không tìm thấy tài khoản' };
+    const u = a.d.user, list = abCashPending(u);
+    if (!list.length) return { err: '@' + u + ' không có đơn đổi điểm ra tiền nào đang chờ.' };
+    const sum = list.reduce((s, x) => s + (+x.amount || 0), 0), pts = list.reduce((s, x) => s + (+x.points || 0), 0), b = ((getDoc('bank_info/' + u) || {}).d) || null;
+    const bk = b && b.accNo ? { bin: b.bin || '', bank: b.bank || '', accNo: b.accNo, accName: b.accName || '' } : null;
+    const payDoc = (x, st) => ({ op: 'set', path: 'payouts/point_cashout_' + x._id, data: Object.assign({ user: u, col: 'point_cashout', histId: x._id, prize: x.result || '', amount: +x.amount || 0, wonAt: +x.timestamp || 0, status: st, paidAt: now, by: me },
+      st === 'paid' ? { method: 'manual', ref: '', bank: bk, batch: 'bot' + now.toString(36), note: 'Ghi nhận qua Bot Quản Lý' } : { note: 'Ban Quản Trị không duyệt giải này' }) });
+    if (pay) return { desc: 'ghi nhận ĐÃ CHUYỂN ' + fmtVN(sum) + 'đ cho @' + u + ' (' + list.length + ' đơn)', run: () => abDone(
+      list.map(x => payDoc(x, 'paid')).concat([{ op: 'set', path: 'admin_logs/' + actId(), data: { type: 'payout', action: 'paid', user: u, amount: sum, count: list.length, method: 'manual', by: me, timestamp: now, via: 'bot' } }]),
+      '💵 Đã ghi nhận chuyển ' + fmtVN(sum) + 'đ cho @' + u + ' (' + list.length + ' đơn đổi điểm).' + (bk ? '' : '\n⚠️ Người này chưa khai tài khoản ngân hàng — kiểm tra lại đã chuyển đúng chưa.')) };
+    return { confirm: true, desc: 'KHÔNG TRẢ ' + list.length + ' đơn đổi điểm của @' + u + ' (' + fmtVN(sum) + 'đ) và HOÀN ' + fmtVN(pts) + ' điểm lì xì', run: () => {
+      const cur = findAccount(u); if (!cur) throw err('not-found', 'Không còn tài khoản @' + u);
+      const W = [];
+      for (const x of list) {
+        W.push(payDoc(x, 'rejected'));
+        W.push({ op: 'set', merge: true, path: 'point_cashout/' + x._id, data: { refunded: true, status: 'rejected', refundAt: now, refundBy: me } });
+        W.push({ op: 'set', path: 'point_history/' + actId(), data: { user: u, action: 'cashout_refund', detail: 'Hoàn ' + fmtVN(x.points) + ' điểm: yêu cầu đổi tiền không được duyệt', pointsChanged: +x.points || 0, cashoutId: x._id, timestamp: now, by: me } });
+      }
+      W.push({ op: 'update', path: 'accounts/' + cur.id, data: { points: actInc(pts) } });
+      W.push({ op: 'set', path: 'admin_logs/' + actId(), data: { type: 'payout', action: 'reject', user: u, amount: sum, count: list.length, by: me, timestamp: now, via: 'bot' } });
+      return abDone(W, '↩️ Đã từ chối ' + list.length + ' đơn đổi điểm của @' + u + ' và hoàn ' + fmtVN(pts) + ' điểm lì xì.');
+    } };
+  }
+  // --- Đơn đổi quà (shop_orders) ---
+  if ((m = /^(da trao|da giao|da gui)(\s+qua)?\s+(?:cho\s+)?(\S+)/.exec(t)) || (m = /^(tu choi|huy)\s+(don qua|qua)\s+(?:cua\s+)?(\S+)/.exec(t))) {
+    const done = /^da /.test(m[1]), a = abAcc(m[3]); if (!a || a.err) return { err: a ? a.err : 'Không tìm thấy tài khoản' };
+    const u = a.d.user, list = botList('shop_orders').filter(x => x.user === u && x.status === 'pending').sort((x, y) => (+x.time || 0) - (+y.time || 0));
+    if (!list.length) return { err: '@' + u + ' không có đơn đổi quà nào đang chờ.' };
+    const names = list.map(x => (x.qty > 1 ? x.qty + '× ' : '') + (x.itemName || x.itemId || 'quà')).join(', '), cost = list.reduce((s, x) => s + (+x.cost || 0), 0);
+    if (done) return { desc: 'đánh dấu ĐÃ TRAO ' + list.length + ' đơn quà cho @' + u + ' (' + names + ')', run: () => abDone(
+      list.map(x => ({ op: 'update', path: 'shop_orders/' + x._id, data: { status: 'done', doneAt: now, doneBy: me } })).concat([abLog(conn, 'shop_done', names, u)]),
+      '🎁 Đã đánh dấu đã trao quà cho @' + u + ': ' + names + '.') };
+    return { confirm: true, desc: 'TỪ CHỐI ' + list.length + ' đơn quà của @' + u + ' (' + names + ') và HOÀN ' + fmtVN(cost) + ' điểm', run: () => {
+      const cur = findAccount(u); if (!cur) throw err('not-found', 'Không còn tài khoản @' + u);
+      const W = [], cnt = {};
+      for (const x of list) {
+        W.push({ op: 'update', path: 'shop_orders/' + x._id, data: { status: 'rejected', rejectedAt: now, rejectedBy: me } });
+        if (x.itemId) cnt[x.itemId] = (cnt[x.itemId] || 0) + (+x.qty || 1);
+        W.push({ op: 'set', path: 'point_history/' + actId(), data: { user: u, action: 'refund', detail: 'Hoàn điểm: đơn "' + (x.itemName || '') + '" bị từ chối', pointsChanged: +x.cost || 0, timestamp: now } });
+      }
+      if (Object.keys(cnt).length) { const c = {}; for (const k of Object.keys(cnt)) c[k] = actInc(-cnt[k]); W.push({ op: 'set', merge: true, path: 'point_shop_stock/counts', data: { counts: c } }); }
+      W.push({ op: 'update', path: 'accounts/' + cur.id, data: { points: actInc(cost) } });
+      W.push(abLog(conn, 'shop_reject', names + ' · hoàn ' + cost + ' điểm', u));
+      return abDone(W, '↩️ Đã từ chối đơn quà của @' + u + ' (' + names + ') và hoàn ' + fmtVN(cost) + ' điểm.');
+    } };
+  }
+  // --- Bot Báo Cáo ---
+  const rbSave = (patch, action, msg) => abDone([{ op: 'set', merge: true, path: 'settings/report_bot', data: Object.assign(patch, { memberRun: false, updatedAt: now, updatedBy: me }) },
+    { op: 'set', path: 'admin_logs/' + actId(), data: { type: 'report_bot', action, user: '(bot báo cáo)', by: me, timestamp: now, via: 'bot', detail: JSON.stringify(patch).slice(0, 300) } }], msg);
+  if (/^(bat|mo|kich hoat) (bot )?(bao cao|gui bao cao)( theo lich| tu dong)?$/.test(t)) {
+    const c = botCfg(); if (c.isEnabled) return { err: 'Bot Báo Cáo đang bật rồi. Giờ gửi: ' + c.times.join(', ') + '.' };
+    return { desc: 'bật Bot Báo Cáo gửi theo lịch', run: () => rbSave({ isEnabled: true, enabledAt: now }, 'enable', '✅ Đã bật Bot Báo Cáo. Giờ gửi: ' + c.times.join(', ') + (c.days.length < 7 ? ' (' + c.days.map(d => ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][d]).join(', ') + ')' : ' mỗi ngày') + '.') };
+  }
+  if (/^(tat|dung|ngung) (bot )?(bao cao|gui bao cao)( theo lich| tu dong)?$/.test(t)) {
+    if (!botCfg().isEnabled) return { err: 'Bot Báo Cáo đang tắt rồi.' };
+    return { desc: 'tắt Bot Báo Cáo', run: () => rbSave({ isEnabled: false }, 'disable', '⏸️ Đã tắt Bot Báo Cáo — không gửi theo lịch nữa. Bật lại: "@bot bật báo cáo".') };
+  }
+  if ((m = /^(gio|lich|dat gio|doi gio|hen gio) (gui )?bao cao\b(.*)$/.exec(t))) {
+    const c = botCfg(), list = (m[3].match(/\d{1,2}[:h.]\d{2}|\d{1,2}h\b/g) || []).map(x => { const p = x.replace(/h$/, ':00').split(/[:h.]/); return pad(+p[0]) + ':' + pad(+(p[1] || 0)); })
+      .filter((x, i, arr) => /^([01]\d|2[0-3]):[0-5]\d$/.test(x) && arr.indexOf(x) === i).sort().slice(0, 12);
+    if (!list.length) { const n = c.isEnabled ? nextRun(c, now) : null; return { info: '📅 BOT BÁO CÁO: ' + (c.isEnabled ? '🟢 đang bật' : '⚪ đang tắt') + '\n• Giờ gửi: ' + c.times.join(', ') + '\n• Ngày: ' + (c.days.length === 7 ? 'mỗi ngày' : c.days.map(d => ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][d]).join(', ')) + (n ? '\n• Lần gửi kế tiếp: ' + abWhen(n.ts) : '') + '\n\nĐổi giờ: "@bot giờ báo cáo 20:00, 21:30"' }; }
+    return { desc: 'đổi giờ gửi Bot Báo Cáo thành ' + list.join(', '), run: () => rbSave({ times: list, schedAt: now }, 'save', '⏰ Đã đổi giờ gửi báo cáo: ' + list.join(', ') + (c.isEnabled ? '.' : ' (Bot Báo Cáo đang tắt — "@bot bật báo cáo" để chạy).')) };
+  }
+  if (/^gui (bao cao|bc)( ngay| luon| lien)?( vao kenh chung)?$/.test(t)) {
+    return { desc: 'gửi báo cáo ngay vào Kênh Chung', run: () => {
+      const p = vnParts(now), r = botSend({ runId: 'manual_' + dateKey(p) + '_' + now.toString(36), time: hm(now), key: dateKey(p), ts: now }, botCfg(), true);
+      if (!r.ok) throw err('aborted', r.reason === 'busy' ? 'Đang có báo cáo khác đang gửi, thử lại sau 1 phút' : 'Không gửi được (' + r.reason + ')');
+      return abDone([abLog(conn, 'send_now', 'Gửi báo cáo ngay qua Bot Quản Lý')], '📨 Đã gửi báo cáo vào Kênh Chung.');
+    } };
+  }
+  // --- Thông báo vào Kênh Chung ---
+  if ((m = /^(thong bao|tb|dang thong bao|gui thong bao)(\s|:|$)/.exec(t))) {
+    const body = raw.replace(/^\s*(đăng thông báo|dang thong bao|gửi thông báo|gui thong bao|thông báo|thong bao|tb)\s*[:\-–]?\s*/i, '').trim().slice(0, 3000);
+    if (!body) return { err: 'Ghi nội dung sau chữ "thông báo", vd: "@bot thông báo Tối nay 20h họp quân đoàn @All"' };
+    const accs = {}; for (const a of botList('accounts')) if (a.user) accs[a.user.toLowerCase()] = a.user;
+    const men = {}; String(body).replace(/(^|[\s(,;:])@([^\s@<>"'`,;:!?()[\]{}]+)/g, (s, p1, tok) => { const k = tok.replace(/[.\-_]+$/, '').toLowerCase(); if (/^(all|tatca|tấtcả)$/i.test(tok)) men.all = 1; else if (accs[k]) men[accs[k]] = 1; return s; });
+    return { desc: 'đăng thông báo vào Kênh Chung', run: () => {
+      const id = actId(), msg = { conversationId: 'general_room', from: BOT, to: 'all', text: '📢 THÔNG BÁO\n\n' + body + '\n\n— @' + me, imageUrl: null, time: now, read: false, heart: false, hearts: [], readBy: [], bot: true, botName: 'Thông báo BQT', mentions: Object.keys(men).concat(men[me] ? [] : [me]).filter((x, i, a) => a.indexOf(x) === i) };
+      return abDone([{ op: 'set', path: 'private_chat/' + id, data: msg }, abLog(conn, 'announce', body.slice(0, 300))], '📢 Đã đăng thông báo vào Kênh Chung' + (men.all ? ' (nhắc @All)' : '') + '.');
+    } };
+  }
+  return null;
+}
+function abExec(conn, plan) {
+  try {
+    const r = plan.run(); if (r.W && r.W.length) commit(r.W, null, ACT_LOCAL);
+    if (r.W && r.W.some(w => /^accounts\//.test(w.path))) reauthAll();
+    return r.msg;
+  } catch (e) { return '⚠️ Chưa làm được: ' + String(e.message || e).slice(0, 200); }
+}
+// Trả về câu trả lời nếu là lệnh thao tác / xác nhận, null nếu không phải
+function abAct(conn, raw, t) {
+  const now = Date.now(), pend = ABOT_PEND.get(conn.u);
+  if (pend && now > pend.exp) ABOT_PEND.delete(conn.u);
+  if (pend && now <= pend.exp && (AB_OK.test(t) || AB_NO.test(t))) {
+    ABOT_PEND.delete(conn.u);
+    if (AB_NO.test(t)) return '👌 Đã hủy, không ' + pend.plan.desc + '.';
+    return abExec(conn, pend.plan);
+  }
+  if (pend && now > pend.exp && AB_OK.test(t)) return '⌛ Lệnh "' + pend.plan.desc + '" đã quá 2 phút, gõ lại lệnh nhé.';
+  if (/^(lenh admin|lenh quan tri|thao tac|lenh thao tac|cac lenh thao tac)$/.test(t)) return abAdminHelp(conn);
+  const plan = abPlan(conn, raw, t);
+  if (!plan) return null;
+  if (plan.info) return plan.info;
+  if (!abIsAdmin(conn)) return '🚫 Chỉ Quản trị viên được thao tác qua Bot Quản Lý. Quản lý vẫn tra cứu được bình thường.';
+  if (plan.err) return '⚠️ ' + plan.err;
+  if (plan.confirm) { ABOT_PEND.set(conn.u, { plan, exp: now + ABOT_PEND_MS }); return '❓ Xác nhận: ' + plan.desc + '?\n\nTrả lời "ok" trong 2 phút để làm, hoặc "hủy".'; }
+  ABOT_PEND.delete(conn.u);
+  return abExec(conn, plan);
+}
+function abAdminHelp(conn) {
+  if (!abIsAdmin(conn)) return '🚫 Chỉ Quản trị viên được thao tác qua Bot Quản Lý.';
+  return ['⚙️ LỆNH THAO TÁC (chỉ Quản trị viên) — việc có dấu ❗ bot sẽ hỏi lại, trả lời "ok" mới làm', '',
+    '👤 Tài khoản', '• @bot khóa @tên [lý do]', '• @bot mở khóa @tên', '',
+    '📥 Duyệt đơn', '• @bot duyệt đăng ký <tên>', '• @bot từ chối đăng ký <tên> ❗', '• @bot duyệt id @tên', '• @bot trả id @tên ❗ (chưa vào quân đoàn)',
+    '• @bot đã chuyển @tên (ghi nhận đã chuyển tiền đổi điểm)', '• @bot không trả @tên ❗ (hoàn điểm)', '• @bot đã trao quà @tên', '• @bot từ chối quà @tên ❗ (hoàn điểm)', '',
+    '📋 Bot Báo Cáo', '• @bot bật báo cáo / tắt báo cáo', '• @bot giờ báo cáo 20:00, 21:30 (không ghi giờ = xem lịch)', '• @bot gửi báo cáo (gửi ngay vào Kênh Chung)', '',
+    '📢 Thông báo', '• @bot thông báo <nội dung> (đăng vào Kênh Chung, thêm @All để nhắc mọi người)', '',
+    '📝 Mọi thao tác đều ghi vào nhật ký Admin.'].join('\n');
+}
+// Dọn lệnh chờ xác nhận đã hết hạn
+setInterval(() => { const now = Date.now(); for (const [u, p] of ABOT_PEND) if (now > p.exp) ABOT_PEND.delete(u); }, 60000);
+
 function abAnswer(conn, q) {
   const raw = String(q || '').replace(/^\s*@?bot\b\s*(qu[aả]n\s*l[yýiíì])?\s*[:,\-–]?\s*/i, '').trim();
   const t = abFold(raw), has = re => re.test(t);
+  const acted = abAct(conn, raw, t); if (acted != null) return acted;   // lệnh thao tác (Quản trị viên) / trả lời "ok" xác nhận
   if (!t || has(/^(help|giup|tro giup|huong dan|lenh|menu|\?+|hi|hello|chao)( |$)/)) return abHelp(conn);
   const at = abDay(t), today = !at || dateKey(vnParts(at)) === dateKey(vnParts(Date.now()));
   // Tra 1 người: "@bot tra @tên", "@bot @tên", "@bot xem Tuấn"
