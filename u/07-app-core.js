@@ -316,7 +316,7 @@
                                 roleText.innerText = userRole === 'admin' ? 'Quản trị viên' : 'Quản lý';
                                 roleText.className = 'font-bold text-danger';
                             }
-                            if(adminBtn) adminBtn.classList.remove('hidden');
+                            if(adminBtn) adminBtn.classList.toggle('hidden', userRole !== 'admin');   // Quản lý: không có nút vào trang Admin, dùng Bot Quản Lý trong Trò Chuyện
                         } else {
                             if(roleText) {
                                 roleText.innerText = 'Thành viên';

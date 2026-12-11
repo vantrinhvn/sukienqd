@@ -4,7 +4,8 @@
          {tên}_qd_bot -> chỉ người hỏi thấy, thành viên không thấy. Không cần mở trang Admin.
        - Ví dụ: @bot báo cáo · @bot chưa điểm danh · @bot online · @bot việc cần duyệt · @bot tra @tên · @bot điểm danh hôm qua
        - Quản lý chỉ xem được mục đã được cấp quyền (máy chủ kiểm tra). Thành viên gõ "@bot" vẫn gửi như tin thường.
-       - Quản trị viên còn thao tác được: khóa / mở khóa, duyệt đơn, bật tắt Bot Báo Cáo, đăng thông báo ("@bot lệnh admin"). Xóa / từ chối: bot hỏi lại, trả lời "ok". */
+       - Quản trị viên còn thao tác được: khóa / mở khóa, duyệt đơn, bật tắt Bot Báo Cáo, đăng thông báo ("@bot lệnh admin"). Xóa / từ chối: bot hỏi lại, trả lời "ok".
+       - Quản lý (không có nút vào trang Admin): duyệt / từ chối đăng ký tài khoản, duyệt / trả đơn ID game, mở khóa tài khoản ("@bot lệnh thao tác"). */
     window.QDAdminBot = (function () {
         'use strict';
         var BOT = 'qd_bot', NAME = 'Bot Quản Lý', CMD = /^\s*[@\/]bot(?![\w.@-])/i;
@@ -63,9 +64,9 @@
             var c = $('qd-abot-chips'); if (c) return c;
             var foot = document.querySelector('#chat-active-ui .chat-input-wrapper'); if (!foot) return null;
             c = document.createElement('div'); c.id = 'qd-abot-chips'; c.setAttribute('role', 'toolbar'); c.setAttribute('aria-label', 'Lệnh nhanh cho Bot Quản Lý');
-            var adm = ((S().accInfo || {})[me()] || {}).role === 'admin';   // Quản trị viên: thêm nút xem lệnh thao tác
+            var role = ((S().accInfo || {})[me()] || {}).role;   // nút xem lệnh thao tác: Quản trị viên (đủ lệnh) / Quản lý (duyệt đơn, mở khóa)
             c.innerHTML = CHIPS.map(function (x, i) { return '<button type="button" data-i="' + i + '">' + esc(x[0]) + '</button>'; }).join('')
-                + (adm ? '<button type="button" data-cmd="lệnh admin">⚙️ Lệnh admin</button>' : '');
+                + (role === 'admin' ? '<button type="button" data-cmd="lệnh admin">⚙️ Lệnh admin</button>' : role === 'manager' ? '<button type="button" data-cmd="lệnh thao tác">⚙️ Lệnh thao tác</button>' : '');
             c.addEventListener('pointerdown', function (e) { if (e.target.closest('button')) e.preventDefault(); });   // không làm mất con trỏ ô soạn tin
             c.addEventListener('click', function (e) {
                 var b = e.target.closest('button'); if (!b) return;

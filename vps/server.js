@@ -18,7 +18,7 @@ const { DatabaseSync } = require('node:sqlite');
 const PORT = +process.env.PORT || 8787;
 const DATA = process.env.DATA || path.join(__dirname, 'data');
 const BK = path.join(DATA, 'backup');
-const VER = 'qd-vps-35';
+const VER = 'qd-vps-36';
 const SRC_URL = 'https://raw.githubusercontent.com/vantrinhvn/sukienqd/main/vps/server.js';
 fs.mkdirSync(BK, { recursive: true });
 
@@ -1123,6 +1123,7 @@ setInterval(botTick, 20000); setTimeout(botTick, 5000);
    ================================================================================================== */
 const ABOT_NAME = 'Bot Quản Lý', ABOT_RL = new Map(), ABOT_MAX = 300;
 const MGR_DEF_PERMS = ['dashboard', 'attendance', 'registration'];   // Quản lý chưa được cấp quyền riêng: giống trang Admin
+const MGR_BOT_PERMS = ['approvals', 'registration', 'accounts'];      // Quản lý luôn tra / xử lý được qua bot: đăng ký tài khoản, đơn ID, mở khóa
 function abFold(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().replace(/\s+/g, ' ').trim(); }
 function abCan(conn, v) {
   if (conn.local || conn.role === 'admin') return true;
@@ -1130,7 +1131,7 @@ function abCan(conn, v) {
   const a = findAccount(conn.u); if (!a) return false;
   if (a.d.owner === true) return true;
   const p = Array.isArray(a.d.permissions) ? a.d.permissions : MGR_DEF_PERMS;
-  return p.includes('all') || p.includes(v);
+  return p.includes('all') || p.includes(v) || MGR_BOT_PERMS.includes(v);
 }
 const AB_PERM_NAME = { attendance: 'Điểm danh', accounts: 'Tài khoản', registration: 'Định danh ID', approvals: 'Duyệt đăng ký', payout: 'Trả thưởng', pointshop: 'Cửa hàng điểm' };
 function abNoPerm(v) { return '🚫 Bạn chưa được cấp quyền mục "' + (AB_PERM_NAME[v] || v) + '". Nhờ Quản trị viên cấp quyền trong Admin > Tài khoản.'; }
@@ -1233,6 +1234,7 @@ function abHelp(conn, short) {
   if (abCan(conn, 'payout')) L.push('🏦 @bot chưa khai ngân hàng — ai chưa khai tài khoản ngân hàng');
   L.push('🏆 @bot top điểm — 10 người nhiều điểm lì xì nhất');
   if (abIsAdmin(conn)) L.push('', '⚙️ @bot lệnh admin — khóa / mở khóa, duyệt đơn, bật tắt báo cáo, đăng thông báo…');
+  else if (conn.role === 'manager') L.push('', '⚙️ @bot lệnh thao tác — duyệt đăng ký, duyệt đơn ID, mở khóa tài khoản');
   L.push('', '🔐 Câu trả lời chỉ mình bạn thấy, không hiện cho thành viên.');
   return L.join('\n');
 }
@@ -1314,7 +1316,8 @@ function abPlan(conn, raw, t) {
   if ((m = /^mo khoa\s+(?:tai khoan\s+|tk\s+)?(\S+)/.exec(t))) {
     const a = abAcc(m[1]); if (!a || a.err) return { err: a ? a.err : 'Không tìm thấy tài khoản' };
     if (a.d.isBlocked !== true) return { err: '@' + a.d.user + ' đang không bị khóa.' };
-    return { desc: 'mở khóa tài khoản @' + a.d.user, run: () => abDone([
+    if (conn.role === 'manager' && (a.d.owner === true || a.d.role === 'admin' || a.d.role === 'manager')) return { mgr: true, err: '@' + a.d.user + ' là tài khoản Ban Quản Trị — nhờ Quản trị viên mở khóa.' };
+    return { mgr: true, desc: 'mở khóa tài khoản @' + a.d.user, run: () => abDone([
       { op: 'update', path: 'accounts/' + a.id, data: { isBlocked: false, unlockedAt: now, lockReason: null, lockNote: null, lockedAt: null, unlockRequestedAt: null } },
       abLog(conn, 'unlock', 'Mở khóa qua Bot Quản Lý', a.d.user)], '🔓 Đã mở khóa @' + a.d.user + '.') };
   }
@@ -1337,12 +1340,12 @@ function abPlan(conn, raw, t) {
       if (!/^[A-Za-z0-9_.\-]{3,24}$/.test(String(p.username || ''))) return { err: 'Tên đăng nhập "' + p.username + '" có ký tự không hợp lệ — nên từ chối đơn này.' };
       if (findAccount(p.username)) return { err: 'Tên "' + p.username + '" đã có tài khoản rồi.' };
       if (!p.password) return { err: 'Đơn của ' + p.username + ' không có mật khẩu — duyệt trong trang Admin nhé.' };
-      return { desc: 'duyệt đăng ký tài khoản ' + p.username, run: () => abDone([
+      return { mgr: true, desc: 'duyệt đăng ký tài khoản ' + p.username, run: () => abDone([
         { op: 'set', path: 'accounts/' + actId(), data: { user: p.username, pass: p.password, role: 'user', fullName: String(p.fullName || '').replace(/[<>]/g, '').trim().slice(0, 40), lastActive: 0, isBlocked: false, points: 0, spins: 0, tickets: 0, created_at: now } },
         { op: 'update', path: 'pending_users/' + p._id, data: { status: 'approved', approvedAt: now, approvedBy: me } },
         abLog(conn, 'approve_user', 'Duyệt đăng ký qua Bot Quản Lý', p.username)], '✅ Đã duyệt và tạo tài khoản @' + p.username + (p.fullName ? ' (' + p.fullName + ')' : '') + '.') };
     }
-    return { confirm: true, desc: 'TỪ CHỐI và XÓA đơn đăng ký của ' + p.username + (p.fullName ? ' (' + p.fullName + ')' : ''), run: () => abDone([
+    return { mgr: true, confirm: true, desc: 'TỪ CHỐI và XÓA đơn đăng ký của ' + p.username + (p.fullName ? ' (' + p.fullName + ')' : ''), run: () => abDone([
       { op: 'delete', path: 'pending_users/' + p._id }, abLog(conn, 'reject_user', 'Từ chối đăng ký qua Bot Quản Lý', p.username)], '🗑️ Đã từ chối và xóa đơn đăng ký của ' + p.username + '.') };
   }
   // --- Đơn ID game (users) ---
@@ -1353,12 +1356,12 @@ function abPlan(conn, raw, t) {
     const yes = m[1] === 'duyet' || m[1] === 'xac thuc';
     if (yes && r.status === 'approved') return { err: 'ID của @' + u + ' đã được xác thực rồi.' };
     const x = { submitter: u, gameId: r.gameId, name: r.name || '' };
-    if (yes) return { desc: 'xác thực ID ' + r.gameId + ' của @' + u, run: () => abDone([
+    if (yes) return { mgr: true, desc: 'xác thực ID ' + r.gameId + ' của @' + u, run: () => abDone([
       { op: 'update', path: 'users/' + r._id, data: { status: 'approved', inGuild: true, returned: false, approvedBy: me, approvedAt: now, checkedBy: me, checkedAt: now } },
       { op: 'set', path: 'admin_logs/' + actId(), data: { type: 'regid', action: 'approve', user: u, gameId: x.gameId, name: x.name, by: me, timestamp: now, via: 'bot' } },
       abPush(u, '✅ ID game đã được xác thực', 'Ban Quản Trị đã xác nhận bạn trong Quân Đoàn. ID ' + x.gameId + ' (' + x.name + ') đã được hệ thống xác thực.', now, 'regid')],
       '✅ Đã xác thực ID ' + r.gameId + (r.name ? ' (' + r.name + ')' : '') + ' của @' + u + ' và báo cho thành viên.') };
-    return { confirm: true, desc: 'TRẢ LẠI đơn ID ' + r.gameId + ' của @' + u + ' (chưa vào quân đoàn)', run: () => abDone([
+    return { mgr: true, confirm: true, desc: 'TRẢ LẠI đơn ID ' + r.gameId + ' của @' + u + ' (chưa vào quân đoàn)', run: () => abDone([
       { op: 'update', path: 'users/' + r._id, data: { status: 'not_in_guild', inGuild: false, returned: true, checkedBy: me, checkedAt: now } },
       { op: 'set', path: 'admin_logs/' + actId(), data: { type: 'regid', action: 'not_in_guild', user: u, gameId: x.gameId, name: x.name, by: me, timestamp: now, via: 'bot' } },
       abPush(u, '🚫 Đơn ID game bị trả lại', 'Ban Quản Trị chưa thấy nhân vật ' + x.name + ' (ID ' + x.gameId + ') trong Quân Đoàn. Hãy xin vào Quân Đoàn trong Free Fire, rồi mở Đăng ký ID game gửi lại đơn.', now, 'regid')],
@@ -1466,18 +1469,24 @@ function abAct(conn, raw, t) {
     return abExec(conn, pend.plan);
   }
   if (pend && now > pend.exp && AB_OK.test(t)) return '⌛ Lệnh "' + pend.plan.desc + '" đã quá 2 phút, gõ lại lệnh nhé.';
-  if (/^(lenh admin|lenh quan tri|thao tac|lenh thao tac|cac lenh thao tac)$/.test(t)) return abAdminHelp(conn);
+  if (/^(lenh admin|lenh quan tri|lenh quan ly|thao tac|lenh thao tac|cac lenh thao tac)$/.test(t)) return abAdminHelp(conn);
   const plan = abPlan(conn, raw, t);
   if (!plan) return null;
   if (plan.info) return plan.info;
-  if (!abIsAdmin(conn)) return '🚫 Chỉ Quản trị viên được thao tác qua Bot Quản Lý. Quản lý vẫn tra cứu được bình thường.';
+  const mgrCmd = plan.mgr || /^mo khoa\b|^(duyet|xac thuc|tu choi|xoa|huy|tra lai|tra)\s+(don\s+)?(dang ky|dang ki|dk|id)\b/.test(t);   // việc Quản lý được làm (kể cả khi báo lỗi)
+  if (!abIsAdmin(conn) && !(conn.role === 'manager' && mgrCmd)) return '🚫 Việc này chỉ Quản trị viên làm được. Quản lý xử lý được qua bot: duyệt đăng ký tài khoản, đơn ID game, mở khóa tài khoản ("@bot lệnh thao tác").';
   if (plan.err) return '⚠️ ' + plan.err;
   if (plan.confirm) { ABOT_PEND.set(conn.u, { plan, exp: now + ABOT_PEND_MS }); return '❓ Xác nhận: ' + plan.desc + '?\n\nTrả lời "ok" trong 2 phút để làm, hoặc "hủy".'; }
   ABOT_PEND.delete(conn.u);
   return abExec(conn, plan);
 }
 function abAdminHelp(conn) {
-  if (!abIsAdmin(conn)) return '🚫 Chỉ Quản trị viên được thao tác qua Bot Quản Lý.';
+  if (conn.role === 'manager') return ['⚙️ LỆNH THAO TÁC CỦA QUẢN LÝ — việc có dấu ❗ bot sẽ hỏi lại, trả lời "ok" mới làm', '',
+    '📝 Đăng ký tài khoản', '• @bot duyệt đăng ký <tên>', '• @bot từ chối đăng ký <tên> ❗', '',
+    '🆔 Đơn ID game', '• @bot duyệt id @tên', '• @bot trả id @tên ❗ (chưa vào quân đoàn)', '',
+    '🔓 Tài khoản bị khóa', '• @bot mở khóa @tên (trừ tài khoản Ban Quản Trị)', '',
+    '💡 Xem đơn đang chờ: "@bot việc cần duyệt" · Ai bị khóa: "@bot bị khóa"', '📝 Mọi thao tác đều ghi vào nhật ký Admin.'].join('\n');
+  if (!abIsAdmin(conn)) return '🚫 Chỉ Ban Quản Trị được thao tác qua Bot Quản Lý.';
   return ['⚙️ LỆNH THAO TÁC (chỉ Quản trị viên) — việc có dấu ❗ bot sẽ hỏi lại, trả lời "ok" mới làm', '',
     '👤 Tài khoản', '• @bot khóa @tên [lý do]', '• @bot mở khóa @tên', '',
     '📥 Duyệt đơn', '• @bot duyệt đăng ký <tên>', '• @bot từ chối đăng ký <tên> ❗', '• @bot duyệt id @tên', '• @bot trả id @tên ❗ (chưa vào quân đoàn)',
