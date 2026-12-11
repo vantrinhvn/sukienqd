@@ -3,7 +3,8 @@
        - Tin "@bot ..." KHÔNG gửi vào phòng đang mở: máy chủ VPS (act 'bot.ask') tra số liệu rồi ghi câu hỏi + câu trả lời vào phòng riêng
          {tên}_qd_bot -> chỉ người hỏi thấy, thành viên không thấy. Không cần mở trang Admin.
        - Ví dụ: @bot báo cáo · @bot chưa điểm danh · @bot online · @bot việc cần duyệt · @bot tra @tên · @bot điểm danh hôm qua
-       - Quản lý chỉ xem được mục đã được cấp quyền (máy chủ kiểm tra). Thành viên gõ "@bot" vẫn gửi như tin thường. */
+       - Quản lý chỉ xem được mục đã được cấp quyền (máy chủ kiểm tra). Thành viên gõ "@bot" vẫn gửi như tin thường.
+       - Quản trị viên còn thao tác được: khóa / mở khóa, duyệt đơn, bật tắt Bot Báo Cáo, đăng thông báo ("@bot lệnh admin"). Xóa / từ chối: bot hỏi lại, trả lời "ok". */
     window.QDAdminBot = (function () {
         'use strict';
         var BOT = 'qd_bot', NAME = 'Bot Quản Lý', CMD = /^\s*[@\/]bot(?![\w.@-])/i;
@@ -62,10 +63,14 @@
             var c = $('qd-abot-chips'); if (c) return c;
             var foot = document.querySelector('#chat-active-ui .chat-input-wrapper'); if (!foot) return null;
             c = document.createElement('div'); c.id = 'qd-abot-chips'; c.setAttribute('role', 'toolbar'); c.setAttribute('aria-label', 'Lệnh nhanh cho Bot Quản Lý');
-            c.innerHTML = CHIPS.map(function (x, i) { return '<button type="button" data-i="' + i + '">' + esc(x[0]) + '</button>'; }).join('');
+            var adm = ((S().accInfo || {})[me()] || {}).role === 'admin';   // Quản trị viên: thêm nút xem lệnh thao tác
+            c.innerHTML = CHIPS.map(function (x, i) { return '<button type="button" data-i="' + i + '">' + esc(x[0]) + '</button>'; }).join('')
+                + (adm ? '<button type="button" data-cmd="lệnh admin">⚙️ Lệnh admin</button>' : '');
             c.addEventListener('pointerdown', function (e) { if (e.target.closest('button')) e.preventDefault(); });   // không làm mất con trỏ ô soạn tin
             c.addEventListener('click', function (e) {
-                var b = e.target.closest('button'); if (!b) return; var x = CHIPS[+b.getAttribute('data-i')]; if (!x) return;
+                var b = e.target.closest('button'); if (!b) return;
+                if (b.getAttribute('data-cmd')) return ask(b.getAttribute('data-cmd'));
+                var x = CHIPS[+b.getAttribute('data-i')]; if (!x) return;
                 if (!x[1]) { var el = $('inp-chat-msg'); if (el) { el.value = 'tra @'; el.focus(); try { el.setSelectionRange(5, 5); } catch (er) {} } return; }
                 ask(x[1]);
             });
