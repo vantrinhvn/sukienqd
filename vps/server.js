@@ -1374,11 +1374,12 @@ function abPlan(conn, raw, t) {
     if (!list.length) return { err: '@' + u + ' không có đơn đổi điểm ra tiền nào đang chờ.' };
     const sum = list.reduce((s, x) => s + (+x.amount || 0), 0), pts = list.reduce((s, x) => s + (+x.points || 0), 0), b = ((getDoc('bank_info/' + u) || {}).d) || null;
     const bk = b && b.accNo ? { bin: b.bin || '', bank: b.bank || '', accNo: b.accNo, accName: b.accName || '' } : null;
+    if (pay && !bk) return { err: '🏦 @' + u + ' chưa khai tài khoản ngân hàng — chưa ghi nhận chuyển tiền. Nhắn thành viên vào Túi đồ → "Khai tài khoản nhận thưởng" rồi báo lại.' };
     const payDoc = (x, st) => ({ op: 'set', path: 'payouts/point_cashout_' + x._id, data: Object.assign({ user: u, col: 'point_cashout', histId: x._id, prize: x.result || '', amount: +x.amount || 0, wonAt: +x.timestamp || 0, status: st, paidAt: now, by: me },
       st === 'paid' ? { method: 'manual', ref: '', bank: bk, batch: 'bot' + now.toString(36), note: 'Ghi nhận qua Bot Quản Lý' } : { note: 'Ban Quản Trị không duyệt giải này' }) });
     if (pay) return { desc: 'ghi nhận ĐÃ CHUYỂN ' + fmtVN(sum) + 'đ cho @' + u + ' (' + list.length + ' đơn)', run: () => abDone(
       list.map(x => payDoc(x, 'paid')).concat([{ op: 'set', path: 'admin_logs/' + actId(), data: { type: 'payout', action: 'paid', user: u, amount: sum, count: list.length, method: 'manual', by: me, timestamp: now, via: 'bot' } }]),
-      '💵 Đã ghi nhận chuyển ' + fmtVN(sum) + 'đ cho @' + u + ' (' + list.length + ' đơn đổi điểm).' + (bk ? '' : '\n⚠️ Người này chưa khai tài khoản ngân hàng — kiểm tra lại đã chuyển đúng chưa.')) };
+      '💵 Đã ghi nhận chuyển ' + fmtVN(sum) + 'đ cho @' + u + ' (' + list.length + ' đơn đổi điểm).') };
     return { confirm: true, desc: 'KHÔNG TRẢ ' + list.length + ' đơn đổi điểm của @' + u + ' (' + fmtVN(sum) + 'đ) và HOÀN ' + fmtVN(pts) + ' điểm lì xì', run: () => {
       const cur = findAccount(u); if (!cur) throw err('not-found', 'Không còn tài khoản @' + u);
       const W = [];
