@@ -134,7 +134,7 @@
         /* ---------- Vẽ ---------- */
         function flagsHtml(fl) { return fl.length ? '<div class="po-fl">' + fl.map(function (f) { return '<span class="' + f[0] + '">⚠ ' + esc(f[1]) + '</span>'; }).join('') + '</div>' : ''; }
         function bankHtml(x) {
-            if (!x.bank) return '<span class="none">Chưa khai số tài khoản</span><div class="text-xs text-muted">Nhắn thành viên vào Túi đồ → "Khai tài khoản nhận thưởng"</div>';
+            if (!x.bank) return '<span class="none">Chưa khai số tài khoản</span><div class="text-xs text-muted">Phải khai STK mới chuyển thưởng được — nhắn thành viên vào Túi đồ → "Khai tài khoản nhận thưởng"</div>';
             return '<b>' + esc(bankOf(x.bank)) + '</b> · <span class="mono">' + esc(x.bank.accNo) + '</span><div class="text-xs text-muted">' + esc(x.bank.accName || '') + '</div>';
         }
         function fdt(t) { if (!t) return ''; var d = new Date(t); return p2(d.getHours()) + ':' + p2(d.getMinutes()) + ' ' + p2(d.getDate()) + '/' + p2(d.getMonth() + 1); }
@@ -171,7 +171,10 @@
             document.querySelectorAll('#po-mode button').forEach(function (b) { b.classList.toggle('on', b.dataset.m === PA.mode); });
             PA.render();
         };
+        var NOBANK = 'Thành viên chưa khai tài khoản ngân hàng — phải khai STK trong Túi đồ mới chuyển thưởng được.';
+        function noBankMsg(u) { return '<b>' + esc(u) + '</b> chưa khai tài khoản ngân hàng — nhắn thành viên vào Túi đồ → "Khai tài khoản nhận thưởng" rồi mới chuyển.'; }
         function actBtns(key, x) {
+            if (!x.bank) return '<button type="button" class="btn btn-outline" disabled title="' + esc(NOBANK) + '"><i class="fa-solid fa-building-columns mr-1"></i> Chờ khai STK</button>';
             return (x.bank ? '<button type="button" class="btn btn-outline" data-k="' + esc(key) + '" onclick="PayoutAdmin.qr(this.dataset.k)"><i class="fa-solid fa-qrcode mr-1"></i> Mã QR</button>' : '')
                 + '<button type="button" class="btn btn-primary" data-k="' + esc(key) + '" onclick="PayoutAdmin.mark(this.dataset.k, this)"><i class="fa-solid fa-check mr-1"></i> Đã chuyển</button>';
         }
@@ -216,7 +219,7 @@
                     + (op ? '<div class="po-det">' + x.wins.map(function (w) {   // gộp nhưng vẫn chuyển được từng giải
                         return '<div class="po-w"><span><b>' + esc(w.prize) + '</b> <span class="text-muted">· ' + SRCN[w.col] + '</span></span><span class="t">' + fdt(w.wonAt) + '</span>'
                             + (x.bank ? '<button type="button" data-k="' + esc(w.id) + '" onclick="PayoutAdmin.qr(this.dataset.k)">QR riêng</button>' : '')
-                            + '<button type="button" data-k="' + esc(w.id) + '" onclick="PayoutAdmin.mark(this.dataset.k, this)">Đã chuyển</button>'
+                            + (x.bank ? '<button type="button" data-k="' + esc(w.id) + '" onclick="PayoutAdmin.mark(this.dataset.k, this)">Đã chuyển</button>' : '')
                             + '<button type="button" data-id="' + esc(w.id) + '" onclick="PayoutAdmin.reject(this.dataset.id, this)">Không trả</button></div>';
                     }).join('') + '</div>' : '')
                     + '</div>';
@@ -272,6 +275,8 @@
 
         /* ---------- Ghi nhận đã chuyển / không trả / hoàn tác ---------- */
         function write(gs, method) {
+            var nb = gs.filter(function (x) { return !x.bank || !x.bank.accNo; });   // bắt buộc đã khai ngân hàng mới ghi "đã chuyển"
+            if (nb.length) return Promise.reject({ code: 'no-bank', users: nb.map(function (x) { return x.user; }) });
             var t = Date.now(), batchId = 'b' + t.toString(36), ops = [];
             gs.forEach(function (x) {
                 var bk = x.bank ? { bin: x.bank.bin, bank: bankOf(x.bank), accNo: x.bank.accNo, accName: x.bank.accName || '' } : null, ref = refOf(x);
@@ -292,21 +297,23 @@
         }
         PA.mark = function (key, btn, method) {   // key = mã giải (chỉ giải đó) hoặc tên đăng nhập (mọi giải của người đó)
             var x = unitOf(key); if (!x) return;
+            if (!x.bank) { toast(noBankMsg(x.user), 'warning'); return; }
             var warn = x.flags.length ? ' (có cảnh báo!)' : '';
             if (btn && !armed('pay:' + key, btn, 'Chắc chắn đã chuyển ' + vnd(x.total) + warn + '?')) return;
             if (btn) btn.disabled = true;
-            write([x], method || (x.bank ? 'qr' : 'manual')).then(function (r) { toast('Đã ghi nhận chuyển ' + vnd(r.sum) + ' cho <b>' + esc(x.user) + '</b>' + (x.single ? ' (' + esc(x.wins[0].prize) + ')' : '') + '.'); delete PA.sel[key]; UI.closeModal('modal-payout-qr'); })
-                .catch(function (e) { console.warn(e); toast('Không ghi được (không đủ quyền hoặc mất kết nối máy chủ).', 'error'); if (btn) btn.disabled = false; });
+            write([x], method || 'qr').then(function (r) { toast('Đã ghi nhận chuyển ' + vnd(r.sum) + ' cho <b>' + esc(x.user) + '</b>' + (x.single ? ' (' + esc(x.wins[0].prize) + ')' : '') + '.'); delete PA.sel[key]; UI.closeModal('modal-payout-qr'); })
+                .catch(function (e) { if (btn) btn.disabled = false; if (e && e.code === 'no-bank') { toast(noBankMsg(x.user), 'warning'); return; } console.warn(e); toast('Không ghi được (không đủ quyền hoặc mất kết nối máy chủ).', 'error'); });
         };
         PA.markSelected = function (btn) {
-            var gs = units().filter(function (x) { return PA.sel[x.key]; });
+            var all = units().filter(function (x) { return PA.sel[x.key]; }), gs = all.filter(function (x) { return x.bank; });
+            if (all.length > gs.length) { all.forEach(function (x) { if (!x.bank) delete PA.sel[x.key]; }); toast('Đã bỏ khỏi danh sách chọn ' + (all.length - gs.length) + ' mục của người chưa khai tài khoản ngân hàng.', 'warning'); }
             if (!gs.length) { toast('Chưa chọn giải nào. Tích ô ở đầu mỗi dòng (chỉ người đã khai STK).', 'warning'); return; }
             var sum = gs.reduce(function (a, x) { return a + x.total; }, 0), lbl = PA.mode === 'split' ? gs.length + ' giải' : gs.length + ' người';
             if (!armed('paysel', btn, 'Đã chuyển xong ' + lbl + ' · ' + vnd(sum) + '? Bấm lần nữa')) return;
             btn.disabled = true;
             var ex = PA.lastExport, viaFile = ex && Date.now() - ex.at < 6 * 36e5 && gs.every(function (x) { return ex.keys[x.key]; });
             write(gs, viaFile ? 'batch' : 'manual').then(function (r) { toast('Đã ghi nhận ' + lbl + ' · ' + vnd(r.sum) + '.'); PA.sel = {}; })
-                .catch(function () { toast('Không ghi được (không đủ quyền hoặc mất kết nối máy chủ).', 'error'); }).finally(function () { btn.disabled = false; });
+                .catch(function (e) { toast(e && e.code === 'no-bank' ? 'Có người chưa khai tài khoản ngân hàng: <b>' + esc(e.users.join(', ')) + '</b> — chưa ghi nhận gì.' : 'Không ghi được (không đủ quyền hoặc mất kết nối máy chủ).', e && e.code === 'no-bank' ? 'warning' : 'error'); }).finally(function () { btn.disabled = false; });
         };
         PA.reject = function (id, btn) {
             var w = pending().filter(function (x) { return x.id === id; })[0]; if (!w) return;
