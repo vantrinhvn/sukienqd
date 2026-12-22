@@ -1,0 +1,130 @@
+    /* ===== CHUYỂN THƯỞNG TỰ ĐỘNG (Admin > Trả thưởng) — payOS kênh Chi =====
+       Máy chủ VPS làm hết (vps/server.js, từ bản qd-vps-38): giữ khóa payOS, tính lại số tiền, gửi lệnh, tra kết quả, ghi "Đã chuyển".
+       Trang này chỉ gửi danh sách mã giải + xác nhận. Khóa nhập ở đây được gửi thẳng lên máy chủ và không bao giờ đọc ngược lại được. */
+    window.PayAuto = (function () {
+        'use strict';
+        var $ = function (id) { return document.getElementById(id); };
+        var none = { busy: function () { return false; } };
+        if (!$('view-payout') || window.QD_BACKEND !== 'vps') return none;
+        var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+        var vnd = function (n) { return Number(n || 0).toLocaleString('vi-VN') + 'đ'; };
+        var toast = function (m, t) { try { Utils.toast(m, t || 'success'); } catch (e) {} };
+        var call = function (fn, a) { return window.QDdb.admin(fn, a); };
+        var p2 = function (x) { return String(x).padStart(2, '0'); };
+        var tm = function (t) { var d = new Date(t); return p2(d.getHours()) + ':' + p2(d.getMinutes()) + ' ' + p2(d.getDate()) + '/' + p2(d.getMonth() + 1); };
+        var S = null, BUSY = {}, old = false, denied = false, plan = null, sending = false, loading = false, sig = '';
+        var ST = { queued: ['Đang chờ gửi', 'w'], sending: ['Đang gửi', 'w'], processing: ['Đang xử lý', 'w'], unknown: ['Cần kiểm tra', 'b'], paid: ['Đã chuyển', 'g'], failed: ['Không chuyển được', 'b'], cancelled: ['Đã hủy', 'm'], test_ok: ['Chạy thử xong', 'i'] };
+        var MODE = { off: 'ĐANG TẮT', test: 'CHẠY THỬ', live: 'CHUYỂN THẬT' };
+
+        var css = document.createElement('style');
+        css.textContent = '#pa-card [hidden],#pa-card[hidden],#pa-go[hidden]{display:none!important}#pa-body p{margin:8px 0 14px}.pa-top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.pa-seg{display:inline-flex;border:1px solid var(--border-strong);border-radius:12px;overflow:hidden}'
+            + '.pa-seg button{border:0;background:transparent;color:var(--text-muted);padding:10px 14px;min-height:44px;font-weight:700;font-size:13px;cursor:pointer}.pa-seg button.on{background:var(--color-primary);color:#fff}.pa-seg button.on[data-m=off]{background:#64748b}.pa-seg button.on[data-m=live]{background:#b91c1c}.pa-seg button:disabled{opacity:.5;cursor:not-allowed}'
+            + '.pa-info{display:flex;gap:8px 20px;flex-wrap:wrap;margin-top:14px;font-size:13.5px;color:var(--text-muted)}.pa-info b{color:var(--text-main)}.pa-btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}.pa-btns .btn{min-height:44px}.pa-stop{background:#b91c1c!important;color:#fff!important;border-color:#b91c1c!important}'
+            + '.pa-set{margin-top:16px;padding-top:16px;border-top:1px solid var(--border-normal);display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}.pa-set label{display:block;font-size:12.5px;font-weight:700;color:var(--text-muted)}.pa-set input{margin-top:4px;width:100%}.pa-wide{grid-column:1/-1}'
+            + '.pa-list{margin-top:16px;border-top:1px solid var(--border-normal)}.pa-o{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;padding:12px 0;border-bottom:1px solid var(--border-normal);font-size:13.5px}.pa-o small{color:var(--text-muted);display:block;overflow-wrap:anywhere}.pa-o .r{text-align:right}.pa-o .x{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap}'
+            + '.pa-s{display:inline-block;font-size:12px;font-weight:700;border-radius:999px;padding:2px 10px;white-space:nowrap;background:var(--bg-hover,rgba(127,127,127,.15));color:var(--text-main)}.pa-s.g{background:var(--color-success-bg);color:var(--color-success)}.pa-s.b{background:var(--color-danger-bg);color:var(--color-danger)}.pa-s.w{background:rgba(245,158,11,.16);color:#d97706}'
+            + '.pa-warn{margin-top:12px;padding:10px 14px;border-radius:10px;background:var(--color-danger-bg);color:var(--color-danger);font-size:13.5px;font-weight:600}.pa-tbl{max-height:46vh;overflow:auto;margin:12px 0;border:1px solid var(--border-normal);border-radius:10px;padding:0 12px}.pa-sum{font-size:14px;line-height:1.7}.pa-foot{display:flex;gap:10px;margin-top:14px}.pa-foot .btn{flex:1;min-height:46px}';
+        document.head.appendChild(css);
+
+        var card = document.createElement('div'); card.className = 'card mb-6'; card.id = 'pa-card'; card.hidden = true;
+        card.innerHTML = '<div class="pa-top"><div class="po-cfg-l"><span class="po-cfg-ico"><i class="fa-solid fa-bolt"></i></span><div><h3 class="text-lg m-0">Chuyển thưởng tự động</h3><p class="text-muted text-sm m-0">Chọn giải ở danh sách bên dưới, bấm <b>Chuyển tự động</b>. Tiền đi từ ví Bảo Kim qua payOS.</p></div></div>'
+            + '<div class="pa-seg" id="pa-seg" role="group" aria-label="Chế độ chuyển tự động"><button type="button" data-m="off">Tắt</button><button type="button" data-m="test">Chạy thử</button><button type="button" data-m="live">Chuyển thật</button></div></div>'
+            + '<div id="pa-warn"></div><div class="pa-info" id="pa-info"></div>'
+            + '<div class="pa-btns"><button type="button" class="btn pa-stop" id="pa-stop"><i class="fa-solid fa-hand mr-2"></i>Dừng ngay</button><button type="button" class="btn btn-outline" id="pa-bal">Kiểm tra kết nối</button><button type="button" class="btn btn-outline" id="pa-cfgb" aria-expanded="false" aria-controls="pa-set">Cài đặt</button></div>'
+            + '<form class="pa-set" id="pa-set" hidden autocomplete="off"><label>Tối đa mỗi lệnh (đ)<input class="form-control" id="pa-po" type="number" inputmode="numeric" min="1000" step="1000"></label><label>Tối đa mỗi ngày (đ)<input class="form-control" id="pa-pd" type="number" inputmode="numeric" min="1000" step="1000"></label>'
+            + '<p class="pa-wide text-sm text-muted m-0" id="pa-kst"></p><label>Client ID<input class="form-control" id="pa-k1" type="password" autocomplete="new-password" spellcheck="false"></label><label>API Key<input class="form-control" id="pa-k2" type="password" autocomplete="new-password" spellcheck="false"></label><label>Checksum Key<input class="form-control" id="pa-k3" type="password" autocomplete="new-password" spellcheck="false"></label>'
+            + '<div class="pa-wide pa-btns" style="margin-top:0"><button type="submit" class="btn btn-primary"><i class="fa-solid fa-save mr-2"></i>Lưu cài đặt</button></div></form><div class="pa-list" id="pa-list"></div>';
+        var anchor = $('pn-card') || $('po-stats'); anchor.parentNode.insertBefore(card, anchor.id === 'pn-card' ? anchor.nextSibling : anchor);
+        var bar = document.querySelector('#po-bar .po-bar-btns'), go = document.createElement('button');
+        go.type = 'button'; go.className = 'btn btn-primary'; go.id = 'pa-go'; go.hidden = true; go.innerHTML = '<i class="fa-solid fa-bolt mr-2"></i><span></span>'; if (bar) bar.insertBefore(go, bar.firstChild);
+        var md = document.createElement('div'); md.className = 'modal-overlay'; md.id = 'modal-pay-auto';
+        md.innerHTML = '<div class="modal-content" style="max-width:520px"><button type="button" class="modal-close-btn" aria-label="Đóng" id="pa-x"><i class="fa-solid fa-xmark"></i></button><div id="pa-body"></div></div>'; document.body.appendChild(md);
+        $('pa-x').onclick = function () { UI.closeModal('modal-pay-auto'); };
+
+        function modal(html) { $('pa-body').innerHTML = html; UI.openModal('modal-pay-auto'); }
+        function fail(e) { toast(esc((e && e.message) || 'Không làm được, thử lại.'), 'error'); }
+        /* Hỏi lại mật khẩu trước khi đổi cài đặt / bật chuyển thật / chốt lệnh tay */
+        function askPw(title, text, btn, run) {
+            modal('<h3 class="m-0">' + title + '</h3><p class="text-muted text-sm">' + text + '</p><form id="pa-pwf"><label class="form-label" for="pa-pw">Mật khẩu của bạn</label><input class="form-control" id="pa-pw" type="password" autocomplete="current-password"><div id="pa-pwe" class="text-sm" style="color:var(--color-danger);min-height:20px;margin-top:6px"></div><div class="pa-foot"><button type="button" class="btn btn-outline" id="pa-pwc">Quay lại</button><button type="submit" class="btn btn-primary">' + btn + '</button></div></form>');
+            $('pa-pwc').onclick = function () { UI.closeModal('modal-pay-auto'); };
+            $('pa-pwf').onsubmit = function (ev) {
+                ev.preventDefault(); var b = this.querySelector('[type=submit]'), pw = $('pa-pw').value; if (!pw) { $('pa-pwe').textContent = 'Nhập mật khẩu để tiếp tục.'; return; }
+                b.disabled = true; run(pw).then(function () { UI.closeModal('modal-pay-auto'); $('pa-body').innerHTML = ''; }).catch(function (e) { b.disabled = false; $('pa-pwe').textContent = (e && e.message) || 'Không làm được, thử lại.'; });
+            };
+            setTimeout(function () { var i = $('pa-pw'); if (i) i.focus(); }, 200);
+        }
+        function take(s) {
+            var was = sig; S = s; BUSY = {}; (s.busy || []).forEach(function (id) { BUSY[id] = 1; }); sig = Object.keys(BUSY).sort().join();
+            paint(); if (was !== sig && window.PayoutAdmin && PayoutAdmin.render) PayoutAdmin.render(); return s;
+        }
+        function load() {
+            if (loading || denied || !window.QDdb) return; loading = true;
+            call('payState').then(function (s) { old = false; take(s); }).catch(function (e) { if (e && e.code === 'permission-denied') { if (/quản trị máy chủ/.test(e.message || '')) old = true; else denied = true; } else if (e && /Lệnh quản trị lạ/.test(e.message || '')) old = true; paint(); }).then(function () { loading = false; });
+        }
+        function paint() {
+            card.hidden = denied || (!S && !old); go.hidden = !S || S.mode === 'off'; if (denied) return;
+            if (old) { card.hidden = false; $('pa-warn').innerHTML = '<div class="pa-warn">Máy chủ đang chạy bản cũ. Vào Máy chủ VPS → Cập nhật máy chủ (cần bản qd-vps-38 trở lên).</div>'; ['pa-seg', 'pa-info', 'pa-list'].forEach(function (i) { $(i).style.display = 'none'; }); card.querySelector('.pa-btns').style.display = 'none'; go.hidden = true; return; }
+            ['pa-seg', 'pa-info', 'pa-list'].forEach(function (i) { $(i).style.display = ''; }); card.querySelector('.pa-btns').style.display = '';
+            if (!S) return;
+            $('pa-seg').querySelectorAll('button').forEach(function (b) { var m = b.dataset.m; b.classList.toggle('on', m === S.mode); b.setAttribute('aria-pressed', m === S.mode); b.disabled = !S.canCfg || (m === 'live' && (!S.canLive || !S.hasKeys) && S.mode !== 'live'); b.title = m === 'live' && !S.hasKeys ? 'Cần nhập khóa payOS trước' : m === 'live' && !S.canLive ? 'Chỉ Chủ hệ thống bật được' : ''; });
+            go.lastChild.textContent = S.mode === 'live' ? 'Chuyển tự động' : 'Chạy thử chuyển tự động';
+            $('pa-warn').innerHTML = S.broken ? '<div class="pa-warn">' + esc(S.broken) + '. Đã tắt chuyển tự động để an toàn.</div>' : '';
+            $('pa-info').innerHTML = '<span>Chế độ: <b>' + MODE[S.mode] + '</b></span><span>Hôm nay: <b>' + vnd(S.used) + '</b> / ' + vnd(S.perDay) + '</span><span>Mỗi lệnh tối đa: <b>' + vnd(S.perOrder) + '</b></span><span>Khóa payOS: <b>' + (S.hasKeys ? 'đã lưu' : 'chưa nhập') + '</b></span>' + (S.balance ? '<span>Số dư ví: <b>' + vnd(S.balance.amount) + '</b> (' + tm(S.balance.at) + ')</span>' : '');
+            $('pa-cfgb').hidden = !S.canCfg; $('pa-bal').hidden = !S.canCfg || !S.hasKeys; $('pa-stop').hidden = S.mode === 'off';
+            $('pa-kst').textContent = S.hasKeys ? 'Khóa payOS đã lưu trên máy chủ. Để trống 3 ô dưới nếu không đổi khóa.' : 'Dán 3 khóa lấy ở payOS → Kênh chuyển tiền. Khóa chỉ lưu trên máy chủ, không ai xem lại được từ trang này.';
+            var L = S.orders || [];
+            $('pa-list').innerHTML = L.length ? L.slice(0, 40).map(function (o) {
+                var s = ST[o.status] || [o.status, 'm'], nm = o.toName && o.accName && o.toName.toUpperCase().replace(/\s+/g, ' ').trim() !== o.accName;
+                return '<div class="pa-o" data-id="' + esc(o.id) + '"><div><b>' + esc(o.user) + '</b> · ' + o.n + ' giải' + (o.mode === 'test' ? ' · thử' : '') + '<small>' + esc(o.bank) + ' ' + esc(o.stk) + ' · ' + esc(o.accName) + '</small><small>' + tm(o.at) + ' · ' + esc(o.by) + ' · ' + esc(o.ref) + '</small></div><div class="r"><b>' + vnd(o.amount) + '</b><br><span class="pa-s ' + s[1] + '">' + esc(s[0]) + '</span></div>'
+                    + (o.note || nm ? '<div class="x"><small>' + esc(o.note || '') + (nm ? ' Tên tài khoản ngân hàng trả về: ' + esc(o.toName) + ' (khác tên khai).' : '') + '</small></div>' : '')
+                    + (o.status === 'unknown' && S.canCfg ? '<div class="x"><button type="button" class="btn btn-outline" data-as="paid">Tiền đã đi</button><button type="button" class="btn btn-outline" data-as="failed">Tiền chưa đi</button></div>' : '') + '</div>';
+            }).join('') : '<p class="text-muted text-sm" style="margin:14px 0 0">Chưa có lệnh nào. Bật <b>Chạy thử</b> rồi chọn vài giải để xem trước, chưa chuyển tiền thật.</p>';
+        }
+
+        $('pa-seg').addEventListener('click', function (e) {
+            var b = e.target.closest('button'); if (!b || b.disabled || !S || b.dataset.m === S.mode) return; var m = b.dataset.m;
+            askPw(m === 'live' ? 'Bật chuyển tiền thật?' : m === 'test' ? 'Bật chạy thử?' : 'Tắt chuyển tự động?', m === 'live' ? 'Từ lúc này, bấm Chuyển tự động là tiền trong ví đi thật. Hạn mức: ' + vnd(S.perOrder) + ' mỗi lệnh, ' + vnd(S.perDay) + ' mỗi ngày.' : m === 'test' ? 'Làm đủ các bước như thật nhưng không gửi lệnh chuyển tiền.' : 'Các lệnh đang chờ gửi sẽ bị hủy.', m === 'live' ? 'Bật chuyển thật' : m === 'test' ? 'Bật chạy thử' : 'Tắt',
+                function (pw) { return call('payMode', { mode: m, pw: pw }).then(function (s) { take(s); toast('Chế độ: <b>' + MODE[m] + '</b>', m === 'live' ? 'warning' : 'success'); }); });
+        });
+        $('pa-stop').onclick = function () { var b = this; b.disabled = true; call('payStop').then(function (s) { take(s); toast('Đã dừng. Lệnh đã gửi sang ngân hàng thì không thu hồi được.', 'warning'); }).catch(fail).then(function () { b.disabled = false; }); };
+        $('pa-bal').onclick = function () { var b = this; b.disabled = true; call('payBalance').then(function (s) { take(s); toast('Kết nối payOS tốt. Số dư ví: <b>' + vnd(s.balance.amount) + '</b>'); }).catch(fail).then(function () { b.disabled = false; }); };
+        $('pa-cfgb').onclick = function () { var f = $('pa-set'); f.hidden = !f.hidden; this.setAttribute('aria-expanded', !f.hidden); if (!f.hidden && S) { $('pa-po').value = S.perOrder; $('pa-pd').value = S.perDay; } };
+        $('pa-set').onsubmit = function (e) {
+            e.preventDefault(); var v = { perOrder: +$('pa-po').value, perDay: +$('pa-pd').value, clientId: $('pa-k1').value.trim(), apiKey: $('pa-k2').value.trim(), checksumKey: $('pa-k3').value.trim() };
+            var k = [v.clientId, v.apiKey, v.checksumKey].filter(Boolean).length; if (k && k < 3) { toast('Nhập đủ cả 3 khóa payOS.', 'warning'); return; }
+            askPw('Lưu cài đặt?', 'Mỗi lệnh tối đa ' + vnd(v.perOrder) + ', mỗi ngày tối đa ' + vnd(v.perDay) + (k ? '. Thay khóa payOS; nếu đang Chuyển thật sẽ về Tắt.' : '.'), 'Lưu cài đặt', function (pw) { v.pw = pw; return call('paySave', v).then(function (s) { ['pa-k1', 'pa-k2', 'pa-k3'].forEach(function (i) { $(i).value = ''; }); $('pa-set').hidden = true; $('pa-cfgb').setAttribute('aria-expanded', 'false'); take(s); toast('Đã lưu cài đặt chuyển tự động.'); }); });
+        };
+        $('pa-list').addEventListener('click', function (e) {
+            var b = e.target.closest('[data-as]'); if (!b) return; var id = b.closest('.pa-o').dataset.id, as = b.dataset.as, o = S.orders.filter(function (x) { return x.id === id; })[0]; if (!o) return;
+            askPw(as === 'paid' ? 'Xác nhận tiền đã đi?' : 'Xác nhận tiền chưa đi?', 'Xem lịch sử giao dịch trong ví Bảo Kim hoặc payOS trước. Lệnh ' + esc(id) + ': ' + vnd(o.amount) + ' cho ' + esc(o.user) + '. ' + (as === 'paid' ? 'Giải sẽ được ghi là đã chuyển.' : 'Giải sẽ quay lại danh sách chờ trả. Chọn nhầm có thể trả 2 lần.'), as === 'paid' ? 'Tiền đã đi' : 'Tiền chưa đi', function (pw) { return call('payResolve', { id: id, as: as, pw: pw }).then(take); });
+        });
+
+        /* ---------- Xem trước -> chuyển ---------- */
+        go.onclick = function () {
+            var P = window.PayoutAdmin, us = P && P.picked ? P.picked() : []; if (!us.length) { toast('Chưa chọn giải nào. Tích ô ở đầu mỗi dòng.', 'warning'); return; }
+            if (us.length > 200) { toast('Mỗi đợt tối đa 200 lệnh.', 'warning'); return; }
+            go.disabled = true; call('payPreview', { units: us }).then(preview).catch(fail).then(function () { go.disabled = false; });
+        };
+        function preview(r) {
+            var ok = r.units.filter(function (u) { return !u.err; }), no = r.units.filter(function (u) { return u.err; }), live = r.mode === 'live', low = r.balance != null && r.balance < r.total, can = r.n && !r.over;
+            plan = { units: ok.map(function (u) { return u.ids; }), n: r.n, total: r.total, mode: r.mode, nonce: 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12) };
+            modal('<h3 class="m-0">' + (live ? 'Chuyển ' : 'Chạy thử ') + vnd(r.total) + ' cho ' + r.n + ' lệnh</h3><p class="text-muted text-sm" style="margin:6px 0 0">' + (live ? 'Tiền đi thật và không thu hồi được. Xem kỹ từng dòng.' : 'Không có tiền nào được chuyển.') + '</p><div class="pa-tbl">'
+                + ok.map(function (u) { return '<div class="pa-o"><div><b>' + esc(u.user) + '</b> · ' + u.n + ' giải<small>' + esc(u.bank) + ' · ' + esc(u.accNo) + '<br>' + esc(u.accName) + '</small><small>' + esc(u.ref) + '</small></div><div class="r"><b>' + vnd(u.amount) + '</b></div></div>'; }).join('')
+                + no.map(function (u) { return '<div class="pa-o"><div><b>' + esc(u.user) + '</b><small>Bỏ qua: ' + esc(u.err) + '</small></div><div class="r"><span class="pa-s b">Bỏ qua</span></div></div>'; }).join('') + '</div>'
+                + '<div class="pa-sum">Hôm nay sau đợt này: <b>' + vnd(r.used + r.total) + '</b> / ' + vnd(r.perDay) + (r.balance != null ? '<br>Số dư ví: <b>' + vnd(r.balance) + '</b>' : '') + (r.fee != null ? '<br>Phí payOS ước tính cho lệnh đầu: <b>' + vnd(r.fee) + '</b>' : '') + '</div>'
+                + (r.over ? '<div class="pa-warn">Vượt hạn mức hôm nay. Bỏ bớt lệnh hoặc nâng hạn mức.</div>' : low ? '<div class="pa-warn">Ví không đủ tiền cho cả đợt. Một số lệnh sẽ không chuyển được.</div>' : r.warn ? '<div class="pa-warn">' + esc(r.warn) + '</div>' : '')
+                + '<div class="pa-foot"><button type="button" class="btn btn-outline" id="pa-no">Quay lại</button><button type="button" class="btn btn-primary" id="pa-yes"' + (can ? '' : ' disabled') + '>' + (live ? 'Chuyển ' + vnd(r.total) : 'Chạy thử') + '</button></div>');
+            $('pa-no').onclick = function () { UI.closeModal('modal-pay-auto'); };
+            $('pa-yes').onclick = function () {
+                if (sending) return; sending = true; var b = this; b.disabled = true; b.textContent = 'Đang gửi lệnh';
+                call('paySend', plan).then(function (x) { UI.closeModal('modal-pay-auto'); if (window.PayoutAdmin) { PayoutAdmin.sel = {}; PayoutAdmin.render(); } toast((x.mode === 'live' ? 'Đã nhận ' : 'Đang chạy thử ') + x.n + ' lệnh · ' + vnd(x.total) + '. Xem kết quả ở thẻ Chuyển thưởng tự động.', 'info'); load(); })
+                    .catch(function (e) { b.textContent = 'Chưa gửi được'; fail(e); }).then(function () { sending = false; });
+            };
+        }
+        /* Làm mới: đang có lệnh chạy 2 giây / lần, bình thường 20 giây / lần, chỉ khi đang mở mục Trả thưởng */
+        var last = 0; setInterval(function () {
+            var v = $('view-payout'); if (document.hidden || !v || !v.offsetParent) return;
+            var act = S && (S.orders || []).some(function (o) { return /queued|sending|processing|unknown/.test(o.status); }), n = Date.now(); if (n - last < (act ? 2000 : S ? 20000 : 3000)) return; last = n; load();
+        }, 1000);
+        return { busy: function (id) { return !!BUSY[id]; }, load: load, state: function () { return S; } };
+    })();

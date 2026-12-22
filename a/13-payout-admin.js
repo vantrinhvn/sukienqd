@@ -104,6 +104,7 @@
                 (PA.wins[s.col] || []).forEach(function (w) {
                     if (!w.user || isWish(w.prize)) return; var amt = money(w.prize); if (!(amt > 0)) return;
                     var id = s.col + '_' + w.id, p = PA.pays[id]; if (p && (p.status === 'paid' || p.status === 'rejected')) return;
+                    if (window.PayAuto && PayAuto.busy(id)) return;   // đang chuyển tự động: tạm ẩn khỏi danh sách chờ
                     out.push({ id: id, col: s.col, histId: w.id, user: w.user, prize: w.prize, amount: amt, wonAt: w.ts || 0 });
                 });
             });
@@ -130,6 +131,7 @@
             }).sort(function (a, b) { return (b.ready - a.ready) || (b.total - a.total); });
         }
         PA.groups = groups;
+        PA.picked = function () { return units().filter(function (x) { return PA.sel[x.key] && x.bank; }).map(function (x) { return x.wins.map(function (w) { return w.id; }); }); };   // cho Chuyển tự động (a/41)
 
         /* ---------- Vẽ ---------- */
         function flagsHtml(fl) { return fl.length ? '<div class="po-fl">' + fl.map(function (f) { return '<span class="' + f[0] + '">⚠ ' + esc(f[1]) + '</span>'; }).join('') + '</div>' : ''; }
@@ -235,7 +237,7 @@
             arr.slice(0, LIM).forEach(function (p) {
                 var t = new Date(p.paidAt || 0), day = t.toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
                 if (day !== last) { last = day; h += '<div class="po-day">📅 ' + esc(day) + '</div>'; }
-                var M = { qr: 'Quét VietQR', batch: 'Chuyển theo lô', manual: 'Đánh dấu tay' };
+                var M = { qr: 'Quét VietQR', batch: 'Chuyển theo lô', manual: 'Đánh dấu tay', auto: 'Chuyển tự động' };
                 h += '<div class="po-h" data-id="' + esc(p._id) + '"><span class="text-muted">' + p2(t.getHours()) + ':' + p2(t.getMinutes()) + '</span>'
                     + '<span><b class="text-main">' + esc(p.user) + '</b><div class="text-xs text-muted">' + esc(p.prize || '') + ' · ' + (SRCN[p.col] || '') + '</div></span>'
                     + '<span class="bkx text-sm">' + (p.status === 'paid' ? (p.bank ? esc(bankOf(p.bank)) + ' · ' + esc(p.bank.accNo) + ' · ' : '') + esc(M[p.method] || '') + (p.ref ? ' · ND: <b>' + esc(p.ref) + '</b>' : '') + ' · bởi ' + esc(p.by || '') : esc(p.note || 'Không trả') + ' · bởi ' + esc(p.by || '')) + '</span>'
@@ -464,7 +466,7 @@
             if (!window.QDReport || !QDReport.add || PA.repAdded) return; PA.repAdded = true;
             var fmt = function (n) { return Number(n || 0).toLocaleString('vi-VN'); };
             var fDT = function (t) { if (!t) return ''; var x = new Date(t); return p2(x.getHours()) + ':' + p2(x.getMinutes()) + ' ' + p2(x.getDate()) + '/' + p2(x.getMonth() + 1) + '/' + x.getFullYear(); };
-            var M = { qr: 'Quét VietQR', batch: 'Chuyển theo lô', manual: 'Đánh dấu tay' };
+            var M = { qr: 'Quét VietQR', batch: 'Chuyển theo lô', manual: 'Đánh dấu tay', auto: 'Chuyển tự động' };
             var full = function (u) { return (PA.accs[u] || {}).fullName || ''; };
             var paid = function (r) { return r.filter(function (x) { return x.status === 'paid'; }); };
             QDReport.add({ id: 'payout', view: 'payout', name: 'Chuyển Tiền Thưởng', icon: 'fa-money-bill-transfer', color: '#059669', file: 'Chuyen_Tien_Thuong', col: 'payouts',

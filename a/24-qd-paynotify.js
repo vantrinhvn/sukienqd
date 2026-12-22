@@ -10,7 +10,7 @@
             ['{GIAI}', 'Tên giải (gộp 1 dòng)'], ['{NGANHANG}', 'Ngân hàng'], ['{STK}', 'Số TK (che, 4 số cuối)'], ['{CHUTK}', 'Chủ tài khoản'], ['{NOIDUNG}', 'Nội dung chuyển khoản'],
             ['{CACH}', 'Cách chuyển'], ['{GIO}', 'Giờ chuyển'], ['{NGAY}', 'Ngày chuyển'], ['{NGUOICHUYEN}', 'Người bấm Đã chuyển']];
         var SRC = { spin_history: '🎡 Vòng Quay', tranhthuong_history: '🧧 Rút Lì Xì', lucky_rewards: '🎯 Quay Số', tournament_prize: '🏆 Giải Đấu' };
-        var METHOD = { qr: 'Quét mã VietQR', batch: 'Chuyển theo lô', manual: 'Chuyển tay' };
+        var METHOD = { qr: 'Quét mã VietQR', batch: 'Chuyển theo lô', manual: 'Chuyển tay', auto: 'Chuyển tự động' };
         var CFG = { on: true, sender: '@me', tpl: DEF_TPL }, STAFF = [], staffLoaded = false, LOADED = false, started = false, isDirty = false;
         function me() { try { return (typeof State !== 'undefined' && State.currentUser) || 'admin'; } catch (e) { return 'admin'; } }
         function toast(m, k) { try { Utils.toast(m, k); } catch (e) {} }
