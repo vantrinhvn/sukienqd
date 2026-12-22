@@ -18,7 +18,7 @@ const { DatabaseSync } = require('node:sqlite');
 const PORT = +process.env.PORT || 8787;
 const DATA = process.env.DATA || path.join(__dirname, 'data');
 const BK = path.join(DATA, 'backup');
-const VER = 'qd-vps-38';
+const VER = 'qd-vps-39';
 const SRC_URL = 'https://raw.githubusercontent.com/vantrinhvn/sukienqd/main/vps/server.js';
 fs.mkdirSync(BK, { recursive: true });
 
@@ -169,13 +169,14 @@ function readQuery(conn, q) {
   }
   if (!OWN_ONLY.has(q.col) || isStaff(conn)) return runQuery(q);
   if (!conn.u) return [];
-  const all = runQuery(Object.assign({}, q, { limit: 0, limitToLast: 0 })).filter(([, x]) => x.d && x.d.user === conn.u);
+  const all = runQuery(Object.assign({}, q, { limit: 0, limitToLast: 0 })).filter(([id, x]) => ownDoc(conn, q.col, id, x.d));
   return q.limitToLast > 0 ? all.slice(Math.max(0, all.length - q.limitToLast)) : q.limit > 0 ? all.slice(0, q.limit) : all;
 }
-function view(conn, c, d) {
+const ownDoc = (conn, c, id, d) => !!(conn && conn.u && d && (c === 'bank_info' ? id === conn.u : d.user === conn.u));   // bank_info: chủ = mã tài liệu (bản khai cũ có thể thiếu trường user)
+function view(conn, c, d, id) {
   if ((c === 'acc_sessions' || c === 'acc_devices') && !isStaff(conn)) return {};
   if ((c === 'regid_auto' || c === 'regid_log') && !isStaff(conn)) return {};   // cấu hình tự kiểm tra quân đoàn (có thể chứa mã dịch vụ): chỉ Ban Quản Trị
-  if (OWN_ONLY.has(c) && d && !isStaff(conn) && !(conn && conn.u && d.user === conn.u)) return {};   // tài khoản ngân hàng / phiếu trả thưởng: chỉ chính chủ và Ban Quản Trị
+  if (OWN_ONLY.has(c) && d && !isStaff(conn) && !ownDoc(conn, c, id, d)) return {};   // tài khoản ngân hàng / phiếu trả thưởng: chỉ chính chủ và Ban Quản Trị
   if (c === 'private_chat' && d && d.abot === true && !isStaff(conn)) return {};   // hỏi – đáp với Bot Quản Lý: chỉ Ban Quản Trị
   if (c === 'media' && !isStaff(conn)) return d && d.u === conn.u ? d : {};   // video trong tin nhắn: thành viên chỉ thấy của mình   // phiên / thiết bị: chỉ Ban Quản Trị xem
   if (c === 'push_broadcast' && d && !isStaff(conn) && d.target && d.target !== 'all' && d.target !== conn.u) return { kind: d.kind, target: d.target, status: d.status, createdAt: d.createdAt };   // thông báo riêng của người khác: chỉ để app biết bỏ qua
@@ -226,6 +227,7 @@ function checkStaffWrites(conn, writes) {
   const now = Date.now();
   for (const w of writes) {
     const { col: c, id } = splitPath(w.path);
+    if (c === 'bank_info' && id === conn.u && !abCan(conn, 'payout')) { bankRule(conn, w, id, (COLS.get(c) || new Map()).get(id)); continue; }   // Quản lý tự khai tài khoản của mình: theo luật như thành viên
     if (OWN_ONLY.has(c) && !abCan(conn, 'payout')) throw err('permission-denied', 'Chỉ người được cấp quyền Trả thưởng mới sửa được dữ liệu tiền thưởng');
     if (c === 'payouts' && w.op !== 'delete' && payBusy(id)) throw err('failed-precondition', 'Giải này đang được chuyển tự động — chờ có kết quả');
     if (c !== 'accounts') continue;
@@ -456,8 +458,8 @@ function broadcastDone(id) {
 /* ---------------------------------- NGHE THỜI GIAN THỰC ---------------------------------- */
 const SUBS = new Set();
 const SECRET_DOCS = new Set(['settings/lucky_round_presets', 'settings/vps_alert', 'settings/vps_alert_config']);
-function viewAt(conn, path, d) { const { col: c, id } = splitPath(path); if (d && !isStaff(conn) && SECRET_DOCS.has(c + '/' + id)) return {}; return view(conn, c, d); }
-function docPayload(conn, c, id, x) { return { id, d: SECRET_DOCS.has(c + '/' + id) ? viewAt(conn, c + '/' + id, x.d) : view(conn, c, x.d), v: x.v, ut: x.ut }; }
+function viewAt(conn, path, d) { const { col: c, id } = splitPath(path); if (d && !isStaff(conn) && SECRET_DOCS.has(c + '/' + id)) return {}; return view(conn, c, d, id); }
+function docPayload(conn, c, id, x) { return { id, d: SECRET_DOCS.has(c + '/' + id) ? viewAt(conn, c + '/' + id, x.d) : view(conn, c, x.d, id), v: x.v, ut: x.ut }; }
 function pushDoc(s) {
   const x = getDoc(s.path), v = x ? x.v : 0;
   if (s.last === v) return;

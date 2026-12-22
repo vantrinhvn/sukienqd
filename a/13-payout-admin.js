@@ -455,7 +455,7 @@
                 }, function (e) { console.warn(s.col, e); PA.got[s.col] = true; later(); });
             });
             db.collection('payouts').onSnapshot(function (snap) { PA.pays = {}; snap.docs.forEach(function (d) { PA.pays[d.id] = d.data(); }); later(); }, function (e) { console.warn('payouts', e); });
-            db.collection('bank_info').onSnapshot(function (snap) { PA.banks = {}; snap.docs.forEach(function (d) { var b = d.data(); PA.banks[b.user || d.id] = b; }); later(); }, function (e) { console.warn('bank_info', e); });
+            db.collection('bank_info').onSnapshot(function (snap) { PA.banks = {}; snap.docs.forEach(function (d) { var b = d.data(); b.user = d.id; PA.banks[d.id] = b; }); later(); }, function (e) { console.warn('bank_info', e); });
             db.collection('accounts').onSnapshot(function (snap) { PA.accs = {}; snap.docs.forEach(function (d) { var a = d.data(); if (a && a.user) { a.__id = d.id; PA.accs[a.user] = a; } }); later(); }, function () {});
             renderCfg();
             reportSources();

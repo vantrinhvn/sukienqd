@@ -166,7 +166,7 @@
                 try { window.Utils.toast('Đã lưu tài khoản nhận thưởng!', 'success'); } catch (e) {}
                 setTimeout(function () { window.UI.closeModal('modal-bank'); }, 900);
             }).catch(function (e) {
-                msg(e && e.code === 'PWD' ? 'Mật khẩu không đúng.' : 'Không lưu được, thử lại sau.', 'err');
+                msg(e && e.code === 'PWD' ? 'Mật khẩu không đúng.' : e && /^(permission-denied|invalid-argument|unauthenticated)$/.test(e.code || '') && e.message ? e.message + '.' : 'Không lưu được, thử lại sau.', 'err');
             }).finally(function () { btn.disabled = false; });
         };
 
