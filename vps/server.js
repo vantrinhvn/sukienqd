@@ -18,7 +18,7 @@ const { DatabaseSync } = require('node:sqlite');
 const PORT = +process.env.PORT || 8787;
 const DATA = process.env.DATA || path.join(__dirname, 'data');
 const BK = path.join(DATA, 'backup');
-const VER = 'qd-vps-36';
+const VER = 'qd-vps-37';
 const SRC_URL = 'https://raw.githubusercontent.com/vantrinhvn/sukienqd/main/vps/server.js';
 fs.mkdirSync(BK, { recursive: true });
 
@@ -153,9 +153,29 @@ function verify(t) {
 function authConn(conn, u) { conn.u = u; conn.role = roleOf(u); return conn.role; }
 // Dữ liệu gửi ra: thành viên không thấy mật khẩu
 const HIDE = { accounts: ['pass'], pending_users: ['pass', 'password'] };
+/* Dữ liệu tiền: thành viên chỉ đọc được của chính mình, chưa đăng nhập thì không đọc được gì */
+const OWN_ONLY = new Set(['bank_info', 'payouts', 'point_cashout']);
+/* Truy vấn từ trang web / app. Khác runQuery (nội bộ máy chủ):
+   - bộ sưu tập OWN_ONLY: lọc còn tài liệu của chính người hỏi (lọc TRƯỚC khi cắt limit);
+   - trường ẩn (mật khẩu): chỉ cho so khớp đúng cả tên + mật khẩu, không cho dò bằng <, >, in, orderBy... */
+function readQuery(conn, q) {
+  if (!q || typeof q.col !== 'string') throw err('invalid-argument', 'Truy vấn sai');
+  const hide = HIDE[q.col];
+  if (hide && !isAdmin(conn)) {
+    const W = Array.isArray(q.where) ? q.where : [], isHid = f => hide.includes(String(f).split('.')[0]);
+    const exactUser = W.some(w => String(w[0]) === 'user' && w[1] === '==' && typeof w[2] === 'string');
+    if ((Array.isArray(q.orderBy) ? q.orderBy : []).some(o => isHid(o[0])) || W.some(w => isHid(w[0]) && !(w[1] === '==' && typeof w[2] === 'string' && exactUser)))
+      throw err('permission-denied', 'Không được tìm theo mật khẩu');
+  }
+  if (!OWN_ONLY.has(q.col) || isStaff(conn)) return runQuery(q);
+  if (!conn.u) return [];
+  const all = runQuery(Object.assign({}, q, { limit: 0, limitToLast: 0 })).filter(([, x]) => x.d && x.d.user === conn.u);
+  return q.limitToLast > 0 ? all.slice(Math.max(0, all.length - q.limitToLast)) : q.limit > 0 ? all.slice(0, q.limit) : all;
+}
 function view(conn, c, d) {
   if ((c === 'acc_sessions' || c === 'acc_devices') && !isStaff(conn)) return {};
   if ((c === 'regid_auto' || c === 'regid_log') && !isStaff(conn)) return {};   // cấu hình tự kiểm tra quân đoàn (có thể chứa mã dịch vụ): chỉ Ban Quản Trị
+  if (OWN_ONLY.has(c) && d && !isStaff(conn) && !(conn && conn.u && d.user === conn.u)) return {};   // tài khoản ngân hàng / phiếu trả thưởng: chỉ chính chủ và Ban Quản Trị
   if (c === 'private_chat' && d && d.abot === true && !isStaff(conn)) return {};   // hỏi – đáp với Bot Quản Lý: chỉ Ban Quản Trị
   if (c === 'media' && !isStaff(conn)) return d && d.u === conn.u ? d : {};   // video trong tin nhắn: thành viên chỉ thấy của mình   // phiên / thiết bị: chỉ Ban Quản Trị xem
   if (c === 'push_broadcast' && d && !isStaff(conn) && d.target && d.target !== 'all' && d.target !== conn.u) return { kind: d.kind, target: d.target, status: d.status, createdAt: d.createdAt };   // thông báo riêng của người khác: chỉ để app biết bỏ qua
@@ -177,7 +197,7 @@ function view(conn, c, d) {
 // Luật ghi cho thành viên (Ban Quản Trị không bị giới hạn)
 const SETTINGS_OPEN = new Set([]);   // cài đặt thành viên được ghi (không còn: dạy Quân Sư AI chỉ Ban Quản Trị; chia sẻ video đi qua lệnh act)
 // Chỉ máy chủ (lệnh act) hoặc Ban Quản Trị được ghi: thành viên tự ghi = tự tạo đơn rút tiền / đơn quà / tặng lượt không trừ gì
-const SERVER_ONLY = new Set(['point_cashout', 'point_cashout_daily', 'shop_orders', 'point_shop_stock', 'point_shop_daily', 'transfer_history',
+const SERVER_ONLY = new Set(['payouts', 'point_cashout', 'point_cashout_daily', 'shop_orders', 'point_shop_stock', 'point_shop_daily', 'transfer_history',
   'lixi_history', 'lixi_daily', 'spin_history', 'wheel_stock', 'wheel_questions', 'tranhthuong_history', 'tranhthuong_stock', 'lucky_numbers', 'lucky_number_history', 'lucky_rewards',
   'attendance', 'invite_history', 'gifts', 'gift_claims', 'tournament_rewards', 'con_stats', 'con_history', 'rps_rooms', 'rps_history', 'point_history', 'video_share_log',
   'acc_sessions', 'acc_devices', 'media', 'regid_auto', 'regid_log', 'lang_players']);
@@ -206,6 +226,7 @@ function checkStaffWrites(conn, writes) {
   const now = Date.now();
   for (const w of writes) {
     const { col: c, id } = splitPath(w.path);
+    if (OWN_ONLY.has(c) && !abCan(conn, 'payout')) throw err('permission-denied', 'Chỉ người được cấp quyền Trả thưởng mới sửa được dữ liệu tiền thưởng');
     if (c !== 'accounts') continue;
     const cur = (COLS.get(c) || new Map()).get(id), b = cur ? cur.d : null, a = simAccount(w, cur, now);
     const self = !!(b && b.user === conn.u);
@@ -243,6 +264,7 @@ function checkWrites(conn, writes) {
     if (!conn.u && !UNAUTH_OK.has(c)) { deny('unauthenticated', 'Phiên đăng nhập đã hết, vui lòng đăng nhập lại', w); continue; }
     if (c === 'settings' && !SETTINGS_OPEN.has(id)) throw err('permission-denied', 'Chỉ Ban Quản Trị được sửa cài đặt hệ thống');
     if (SERVER_ONLY.has(c)) throw err('permission-denied', 'Thao tác này do máy chủ xử lý — tải lại trang rồi thử lại');
+    if (c === 'bank_info') { bankRule(conn, w, id, cur); continue; }
     if (c === 'users') { regRule(conn, w, cur); continue; }
     if (c === 'gcalls') { gcallRule(conn, w, cur); continue; }
     if (c === 'gcall_sig') { sigRule(conn, w, cur); continue; }
@@ -266,6 +288,21 @@ function checkWrites(conn, writes) {
       }
     }
   }
+}
+/* Tài khoản nhận thưởng (bank_info/{tên đăng nhập}): thành viên chỉ khai của chính mình, 1 lần; đổi phải được Ban Quản Trị "Cho sửa lại".
+   Máy chủ tự dựng lại nội dung ghi: giờ đổi, lịch sử, số lần sửa, khóa lại — không tin số liệu trang web gửi lên. */
+function bankRule(conn, w, id, cur) {
+  if (id !== conn.u) throw err('permission-denied', 'Chỉ khai được tài khoản nhận thưởng của chính mình');
+  if (w.op === 'delete') throw err('permission-denied', 'Không tự xóa được tài khoản nhận thưởng');
+  const old = (cur && cur.d) || {}, d = w.data || {}, s = k => typeof d[k] === 'string' ? d[k].trim() : '';
+  if (old.accNo && old.allowEdit !== true) throw err('permission-denied', 'Tài khoản nhận thưởng đã khóa — nhờ Ban Quản Trị bấm "Cho sửa lại"');
+  const bin = s('bin'), accNo = s('accNo').toUpperCase(), accName = s('accName').replace(/\s+/g, ' ').toUpperCase();
+  if (!/^\d{6}$/.test(bin) || !/^[0-9A-Z]{6,19}$/.test(accNo) || !/^[A-Z]+( [A-Z]+)+$/.test(accName) || accName.length > 60) throw err('invalid-argument', 'Thông tin tài khoản ngân hàng không hợp lệ');
+  const now = Date.now(), changed = !old.accNo || old.accNo !== accNo || old.bin !== bin, hist = Array.isArray(old.history) ? old.history.slice(-9) : [];
+  if (changed) hist.push({ at: now, bin, accNo });
+  w.op = 'set'; w.merge = true;
+  w.data = { user: conn.u, docId: (findAccount(conn.u) || {}).id || '', bin, bank: s('bank').slice(0, 60), accNo, accName, updatedAt: now, changedAt: changed ? now : (old.changedAt || old.updatedAt || now),
+    history: hist, allowEdit: false, editCount: (+old.editCount || 0) + (old.accNo ? 1 : 0), firstAt: old.firstAt || old.updatedAt || now };
 }
 /* Đăng ký ID game (users): thành viên chỉ gửi được 1 đơn của chính mình, ở trạng thái chờ duyệt.
    Phê duyệt (status: approved = đã vào quân đoàn FF) / báo chưa vào quân đoàn chỉ Ban Quản Trị làm; thành viên không tự sửa / xóa đơn. */
@@ -428,7 +465,7 @@ function pushDoc(s) {
 }
 function pushQuery(s, force) {
   let res;
-  try { res = runQuery(s.q); } catch (e) { send(s.conn, { ev: 'err', sid: s.sid, code: e.code || 'internal', message: e.message }); SUBS.delete(s); return; }
+  try { res = readQuery(s.conn, s.q); } catch (e) { send(s.conn, { ev: 'err', sid: s.sid, code: e.code || 'internal', message: e.message }); SUBS.delete(s); return; }
   const ids = res.map(r => r[0]), vers = new Map(res.map(r => [r[0], r[1].v]));
   const prev = s.last || new Map(), docs = [];
   for (const [id, x] of res) if (force || prev.get(id) !== x.v) docs.push(docPayload(s.conn, s.q.col, id, x));
@@ -852,7 +889,7 @@ function onText(conn, txt) {
         conn.sid = o.s || ''; conn.dev = o.d || ''; authConn(conn, o.u); return send(conn, { re: m.r, ok: true, role: conn.role, u: conn.u }); }
       case 'logout': conn.u = ''; conn.role = ''; return send(conn, { re: m.r, ok: true });
       case 'get': { STAT.r++; const x = getDoc(m.path); return send(conn, { re: m.r, ok: true, exists: !!x, d: x ? viewAt(conn, m.path, x.d) : null, v: x ? x.v : 0, ut: x ? x.ut : 0 }); }
-      case 'query': { const res = runQuery(m.q); STAT.r += res.length || 1; return send(conn, { re: m.r, ok: true, docs: res.map(([id, x]) => docPayload(conn, m.q.col, id, x)) }); }
+      case 'query': { const res = readQuery(conn, m.q); STAT.r += res.length || 1; return send(conn, { re: m.r, ok: true, docs: res.map(([id, x]) => docPayload(conn, m.q.col, id, x)) }); }
       case 'commit': {
         if (m.cid && DONE.has(m.cid)) return send(conn, Object.assign({ re: m.r }, DONE.get(m.cid)));
         let out; try { const r = commit(m.writes || [], m.pre || null, conn); out = { ok: true, v: r.v }; if ((m.writes || []).some(w => /^accounts\//.test(w.path))) reauthAll(); }
@@ -862,7 +899,7 @@ function onText(conn, txt) {
       }
       case 'sub': {
         const s = { conn, sid: m.sid, kind: m.path ? 'doc' : 'query', path: m.path, q: m.q, last: m.path ? -1 : null };
-        if (s.kind === 'doc') splitPath(s.path); else runQuery(s.q);
+        if (s.kind === 'doc') splitPath(s.path); else readQuery(conn, s.q);
         for (const o of SUBS) if (o.conn === conn && o.sid === m.sid) SUBS.delete(o);
         SUBS.add(s); send(conn, { re: m.r, ok: true });
         if (s.kind === 'doc') pushDoc(s); else pushQuery(s, true);
