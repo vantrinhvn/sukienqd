@@ -18,7 +18,7 @@ const { DatabaseSync } = require('node:sqlite');
 const PORT = +process.env.PORT || 8787;
 const DATA = process.env.DATA || path.join(__dirname, 'data');
 const BK = path.join(DATA, 'backup');
-const VER = 'qd-vps-39';
+const VER = 'qd-vps-40';
 const SRC_URL = 'https://raw.githubusercontent.com/vantrinhvn/sukienqd/main/vps/server.js';
 fs.mkdirSync(BK, { recursive: true });
 
@@ -2955,7 +2955,7 @@ setInterval(() => {   // dọn người im lặng quá lâu (máy treo / tắt a
    - Khóa payOS + hạn mức: data/payos.json (chỉ máy chủ đọc, không bao giờ gửi ra trang web, không nằm trong bản sao lưu).
    - Sổ lệnh: data/payos-ledger.jsonl (chỉ ghi thêm). Khôi phục / xóa dữ liệu KHÔNG làm mất sổ -> không trả trùng.
    - Chế độ: off (tắt) · test (chạy thử, KHÔNG gọi lệnh chuyển) · live (chuyển thật). Mặc định off.
-   - Mọi lệnh do Ban Quản Trị bấm; số tiền, người nhận, số tài khoản do máy chủ tự đọc lại, không tin trang web.
+   - Lệnh do Ban Quản Trị bấm, hoặc hệ thống tự chuyển khi trúng thưởng (mục TỰ CHUYỂN, mặc định tắt); số tiền, người nhận, số tài khoản do máy chủ tự đọc lại, không tin trang web.
    - Mất mạng giữa chừng: KHÔNG gửi lại, chỉ tra lệnh cũ theo mã tham chiếu; không tra ra thì chờ Admin kiểm tra tay.
    Trạng thái lệnh: queued -> sending -> processing / unknown -> paid | failed · cancelled · test_ok
    ================================================================================================== */
@@ -2963,10 +2963,14 @@ const PAYF = path.join(DATA, 'payos.json'), PAYL = path.join(DATA, 'payos-ledger
 const PAY_MAX_ORDER = 5e6, PAY_MAX_DAY = 50e6, PAY_GAP = +process.env.QD_PAYOS_GAP || 1200, PAY_TICK = +process.env.QD_PAYOS_TICK || 15000, PAY_TIMEOUT = +process.env.QD_PAYOS_TIMEOUT || 25000;
 const PAY_ACTIVE = new Set(['queued', 'sending', 'processing', 'unknown']);
 const PAY_COLS = ['spin_history', 'tranhthuong_history', 'lucky_rewards', 'tournament_prize', 'point_cashout'];
-let PAYC = { mode: 'off', perOrder: 50000, perDay: 200000 }, payRunning = false, payTicking = false, payBal = null;
+const PAY_AUTO_DEF = { on: false, since: 0, by: '', delay: 1, perUser: 50000, srcs: ['spin_history', 'tranhthuong_history', 'lucky_rewards'] }, PAY_SYS = 'Hệ thống';
+let PAYC = { mode: 'off', perOrder: 50000, perDay: 200000 }, payRunning = false, payTicking = false, payBal = null, payBalOld = true;
 const PAYO = new Map(), PAYLOCK = new Map(), PAYNONCE = new Map();   // mã lệnh -> lệnh · mã giải -> mã lệnh (đang chuyển / đã chuyển)
 function paySaveCfg() { const t = PAYF + '.tmp'; fs.writeFileSync(t, JSON.stringify(PAYC), { mode: 0o600 }); fs.renameSync(t, PAYF); }
-function payIndex(o) { if (o.mode !== 'live') return; for (const w of o.wins) { if (PAY_ACTIVE.has(o.status) || o.status === 'paid') PAYLOCK.set(w.id, o.id); else if (PAYLOCK.get(w.id) === o.id) PAYLOCK.delete(w.id); } }
+const PAYSEEN = { live: new Set(), test: new Set() };   // giải đã có lệnh lỗi (thật) / đã chạy thử -> hệ thống không tự gửi lại, chờ Admin
+function payIndex(o) {
+  if (o.status === 'failed' && o.mode === 'live') o.wins.forEach(w => PAYSEEN.live.add(w.id)); if (o.mode === 'test' && o.auto) o.wins.forEach(w => PAYSEEN.test.add(w.id));
+  if (o.mode !== 'live') return; for (const w of o.wins) { if (PAY_ACTIVE.has(o.status) || o.status === 'paid') PAYLOCK.set(w.id, o.id); else if (PAYLOCK.get(w.id) === o.id) PAYLOCK.delete(w.id); } }
 function payWrite(o, patch) {   // ghi sổ (ép xuống ổ đĩa) TRƯỚC khi đổi trong RAM; không ghi được thì không làm tiếp
   const n = Object.assign({}, o, patch, { upd: Date.now() }), fd = fs.openSync(PAYL, 'a', 0o600);
   try { fs.writeSync(fd, JSON.stringify(n) + '\n'); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
@@ -2976,6 +2980,7 @@ let payBroken = '';
 (function payLoad() {
   try { if (fs.existsSync(PAYF)) PAYC = Object.assign(PAYC, JSON.parse(fs.readFileSync(PAYF, 'utf8'))); } catch (e) { payBroken = 'Tệp cấu hình payOS bị hỏng'; PAYC.mode = 'off'; }
   if (!['off', 'test', 'live'].includes(PAYC.mode)) PAYC.mode = 'off';
+  PAYC.auto = Object.assign({}, PAY_AUTO_DEF, PAYC.auto || {});
   try {
     if (!fs.existsSync(PAYL)) return;
     const raw = fs.readFileSync(PAYL, 'utf8'), L = raw.split('\n');
@@ -3031,7 +3036,7 @@ function payBank(u) {   // tài khoản nhận hợp lệ, hoặc báo lý do kh
   if (!/^\d{6}$/.test(String(b.bin || '')) || !/^[0-9A-Z]{6,19}$/.test(String(b.accNo))) throw err('failed-precondition', 'Số tài khoản / ngân hàng không hợp lệ');
   if (b.allowEdit === true) throw err('failed-precondition', 'Đang cho sửa số tài khoản');
   if ((b.history || []).length > 1 && Date.now() - (+b.changedAt || 0) < 864e5) throw err('failed-precondition', 'Vừa đổi số tài khoản trong 24 giờ');
-  for (const [id, y] of COLS.get('bank_info') || new Map()) if (id !== u && y.d && y.d.accNo === b.accNo && y.d.bin === b.bin) throw err('failed-precondition', 'Trùng số tài khoản với @' + (y.d.user || id));
+  for (const [id, y] of COLS.get('bank_info') || new Map()) if (id !== u && y.d && String(y.d.accNo || '').toUpperCase() === String(b.accNo).toUpperCase() && String(y.d.bin) === String(b.bin)) throw err('failed-precondition', 'Trùng số tài khoản với @' + (y.d.user || id));
   return { bin: String(b.bin), bank: String(b.bank || ''), accNo: String(b.accNo), accName: String(b.accName || '') };
 }
 function payUnit(ids) {
@@ -3081,7 +3086,7 @@ function payApply(o, d) {   // cập nhật lệnh theo trả lời của payOS;
   const t = (Array.isArray(d.transactions) ? d.transactions : [])[0] || null, base = { payosId: String(d.id || o.payosId || '') };
   if (d.referenceId !== o.id || (t && (+t.amount !== o.amount || (t.toAccountNumber && String(t.toAccountNumber) !== o.bank.accNo)))) return payWrite(o, Object.assign(base, { status: 'unknown', note: 'Dữ liệu payOS trả về không khớp lệnh — cần kiểm tra tay', hold: true }));
   const st = t ? String(t.state) : '', ap = String(d.approvalState || '');
-  if (st === 'SUCCEEDED') { payWrite(o, Object.assign(base, { status: 'paid', paidAt: Date.now(), toName: t.toAccountName || '', bankRef: t.reference || '', note: '' })); payDone(o); return o; }
+  if (st === 'SUCCEEDED') { payWrite(o, Object.assign(base, { status: 'paid', paidAt: Date.now(), toName: t.toAccountName || '', bankRef: t.reference || '', note: '' })); payBalOld = true; payDone(o); return o; }
   if (['FAILED', 'CANCELLED', 'REVERSED'].includes(st) || (!t && ['REJECTED', 'CANCELLED', 'FAILED'].includes(ap)) || (['REJECTED', 'CANCELLED'].includes(ap) && st !== 'PROCESSING')) return payWrite(o, Object.assign(base, { status: 'failed', note: String((t && (t.errorMessage || t.errorCode)) || st || ap).slice(0, 200) }));
   const note = ['DRAFTING', 'SUBMITTED'].includes(ap) ? 'Chờ duyệt trên trang payOS' : st === 'ON_HOLD' ? 'Ngân hàng đang giữ lệnh để kiểm tra' : 'Ngân hàng đang xử lý';
   if (o.status !== 'processing' || o.note !== note || o.payosId !== base.payosId) payWrite(o, Object.assign(base, { status: 'processing', note }));
@@ -3090,7 +3095,7 @@ function payApply(o, d) {   // cập nhật lệnh theo trả lời của payOS;
 function payDone(o) {   // đã chuyển xong -> ghi "Đã chuyển" + nhật ký + bot nhắn người nhận (chạy lại được, không ghi trùng)
   if (o.synced) return; const now = o.paidAt || Date.now(), W = [];
   try {
-    for (const w of o.wins) if (!getDoc('payouts/' + w.id)) W.push({ op: 'set', path: 'payouts/' + w.id, data: { user: o.user, col: w.col, histId: w.histId, prize: w.prize, amount: w.amount, wonAt: w.wonAt, status: 'paid', paidAt: now, by: o.by, method: 'auto', ref: o.ref, bank: o.bank, batch: o.id } });
+    for (const w of o.wins) if (!getDoc('payouts/' + w.id)) W.push({ op: 'set', path: 'payouts/' + w.id, data: { user: o.user, col: w.col, histId: w.histId, prize: w.prize, amount: w.amount, wonAt: w.wonAt, status: 'paid', paidAt: now, by: o.by, method: 'auto', ref: o.ref, bank: o.bank, batch: o.id, note: o.auto ? 'Hệ thống tự chuyển' : '' } });
     W.push({ op: 'set', path: 'admin_logs/pay_' + o.id, data: { type: 'payout', action: 'paid', user: o.user, amount: o.amount, count: o.wins.length, method: 'auto', batch: o.id, by: o.by, timestamp: now } });
     const m = payMsg(o, now); if (m) W.push(m);
     commit(W, null, ACT_LOCAL); payWrite(o, { synced: true });
@@ -3099,9 +3104,9 @@ function payDone(o) {   // đã chuyển xong -> ghi "Đã chuyển" + nhật k�
 const PAY_TPL = '🎉 Chúc mừng {HOTEN}!\nBan Quản Trị đã chuyển tiền thưởng cho bạn:\n💵 Số tiền: {TIEN}\n🏆 Giải thưởng:\n{DSGIAI}\n🏦 Tài khoản nhận: {NGANHANG} · {STK} · {CHUTK}\n📝 Nội dung chuyển khoản: {NOIDUNG}\n🕘 Thời gian: {GIO} {NGAY}\nBạn kiểm tra tài khoản ngân hàng giúp BQT nhé. Có sai sót gì nhắn lại ngay tại đây! 🧧';
 function payMsg(o, now) {   // tin báo "Đã chuyển tiền thưởng" (mẫu + tài khoản gửi lấy ở Trả thưởng > Bot báo)
   const c = setting('payout_notify') || {}; if (c.on === false) return null;
-  let from = c.sender && c.sender !== '@me' ? c.sender : o.by; if (!['admin', 'manager'].includes(roleOf(from))) from = o.by; if (!from || from === o.user) return null;
+  const who = o.actor || o.by; let from = c.sender && c.sender !== '@me' ? c.sender : who; if (!['admin', 'manager'].includes(roleOf(from))) from = who; if (!from || from === o.user || !findAccount(from)) return null;
   const a = (findAccount(o.user) || {}).d || {}, d = new Date(now + 7 * 3600e3), p2 = n => String(n).padStart(2, '0'), N = { spin_history: '🎡 Vòng Quay', tranhthuong_history: '🧧 Rút Lì Xì', lucky_rewards: '🎯 Quay Số', tournament_prize: '🏆 Giải Đấu', point_cashout: '💱 Đổi Điểm' };
-  const v = { HOTEN: a.fullName || a.name || o.user, USER: o.user, TIEN: fmtVN(o.amount) + 'đ', SOGIAI: o.wins.length, DSGIAI: o.wins.map(w => '• ' + N[w.col] + ': ' + w.prize).join('\n'), GIAI: o.wins.map(w => w.prize).join(', '), NGANHANG: o.bank.bank, STK: '••••' + o.bank.accNo.slice(-4), CHUTK: o.bank.accName, NOIDUNG: o.ref, CACH: 'Chuyển tự động', GIO: p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()), NGAY: p2(d.getUTCDate()) + '/' + p2(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear(), NGUOICHUYEN: o.by };
+  const v = { HOTEN: a.fullName || a.name || o.user, USER: o.user, TIEN: fmtVN(o.amount) + 'đ', SOGIAI: o.wins.length, DSGIAI: o.wins.map(w => '• ' + N[w.col] + ': ' + w.prize).join('\n'), GIAI: o.wins.map(w => w.prize).join(', '), NGANHANG: o.bank.bank, STK: '••••' + o.bank.accNo.slice(-4), CHUTK: o.bank.accName, NOIDUNG: o.ref, CACH: 'Chuyển tự động', GIO: p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()), NGAY: p2(d.getUTCDate()) + '/' + p2(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear(), NGUOICHUYEN: o.auto ? PAY_SYS : o.by };
   const text = String(c.tpl || PAY_TPL).replace(/\{([A-Z]+)\}/g, (m, k) => v[k] === undefined ? m : String(v[k]));
   return { op: 'set', path: 'private_chat/' + actId(), data: { conversationId: [from, o.user].sort().join('_'), from, to: o.user, text, imageUrl: null, time: now, read: false, heart: false, hearts: [], readBy: [], auto: 'payout', autoBy: o.by, payoutBatch: o.id, amount: o.amount } };
 }
@@ -3114,7 +3119,7 @@ async function payRun() {   // gửi lần lượt từng lệnh
       const o = [...PAYO.values()].find(x => x.status === 'queued'); if (!o) break;
       if (PAYC.mode !== o.mode) { payWrite(o, { status: 'cancelled', note: 'Đã đổi chế độ trước khi gửi' }); continue; }
       if (o.mode === 'test') { await paySleep(Math.min(400, PAY_GAP)); if (o.status === 'queued') payWrite(o, { status: 'test_ok', note: 'Chạy thử: không chuyển tiền' }); continue; }
-      await paySend1(o); await paySleep(PAY_GAP);
+      await paySend1(o); payBalOld = true; await paySleep(PAY_GAP);
     }
   } catch (e) { console.error('[trả thưởng] dừng gửi vì lỗi', e); PAYC.mode = 'off'; try { paySaveCfg(); } catch (x) {} try { payDrop('Dừng vì máy chủ gặp lỗi'); } catch (x) {} }
   finally { payRunning = false; }
@@ -3150,30 +3155,117 @@ async function payTick() {   // tra lệnh đang xử lý / chưa rõ kết qu�
   } catch (e) { console.error('[trả thưởng] tra lệnh', e); } finally { payTicking = false; }
 }
 setInterval(payTick, PAY_TICK);
+/* ---- TỰ CHUYỂN KHI TRÚNG THƯỞNG: đủ thời gian chờ (mặc định 1 phút) -> hệ thống tự tạo lệnh, không cần Admin bấm ----
+   Chỉ giải trúng SAU lúc bật. Giữ mọi kiểm tra như chuyển tay (trùng / vừa đổi số tài khoản, khóa, hạn mức lệnh, hạn mức ngày) + hạn mức mỗi người mỗi ngày + ví đủ tiền.
+   Lệnh lỗi: KHÔNG tự gửi lại, chờ Admin. 3 lệnh hỏng liền nhau -> tự tắt và báo. */
+const PAY_AUTO_MS = +process.env.QD_PAYOS_AUTO || 10000, PAY_MIN = +process.env.QD_PAYOS_MIN || 60000;
+let payAutoBusy = false, PAYWAIT = [];   // giải đang chờ tự chuyển kèm lý do (hiện ở trang Admin)
+const PAYWARN = new Map();
+function payTell(u, title, text) {   // tin của Bot Quản Lý cho 1 người trong Ban Quản Trị + thông báo app
+  if (!['admin', 'manager'].includes(roleOf(u))) return; const now = Date.now();
+  try { commit([{ op: 'set', path: 'private_chat/' + actId(), data: { conversationId: [u, BOT].sort().join('_'), imageUrl: null, heart: false, hearts: [], readBy: [], abot: true, from: BOT, to: u, text: title + '\n' + text, time: now, read: false, bot: true, botName: ABOT_NAME } }, abPush(u, title, text.slice(0, 300), now, 'payout')], null, ACT_LOCAL); } catch (e) { console.error('[trả thưởng] bot báo lỗi', e); }
+}
+function payWarn(k, u, title, text, everyMs) { const n = Date.now(); if (n - (PAYWARN.get(k) || 0) < (everyMs || 6 * 3600e3)) return; PAYWARN.set(k, n); payTell(u, title, text); }
+function payAutoWins(now) {   // giải tiền mặt trúng từ lúc bật, chưa trả, chưa có lệnh
+  const A = PAYC.auto, out = [], add = id => { if (getDoc('payouts/' + id) || PAYLOCK.has(id) || (PAYC.mode === 'test' && PAYSEEN.test.has(id))) return; let w; try { w = payWin(id); } catch (e) { return; } if (w.amount > 0 && w.wonAt >= A.since && w.user) out.push(w); };
+  for (const c of A.srcs) {
+    if (c === 'tournament_prize') {
+      const pc = setting('tournament_prize') || {}, a = setting('tournament_bracket'), b = setting('tournament_bracket_double'), br = { single: a && a.format !== 'double' ? a : null, double: b || (a && a.format === 'double' ? a : null) };
+      for (const f of ['single', 'double']) if (br[f] && (+br[f].updatedAt || 0) >= A.since) tourAwards(f, br[f], pc[f]).forEach(x => { if (x.cash > 0) add(c + '_' + x.id); });
+      continue;
+    }
+    for (const [id, x] of COLS.get(c) || new Map()) {
+      const d = x.d || {}, t = +(c === 'lucky_rewards' ? d.at || d.wonAt : d.timestamp) || 0; if (t < A.since || t > now + 60000) continue;
+      if (c === 'lucky_rewards') { for (const u of new Set([].concat(d.winners || [], d.near || []))) add(c + '_' + id + '_' + u); } else add(c + '_' + id);
+    }
+  }
+  return out.sort((a, b) => a.wonAt - b.wonAt);
+}
+async function payAutoTick() {
+  const A = PAYC.auto; if (payAutoBusy || !A || !A.on || PAYC.mode === 'off' || payBroken) { if (!A || !A.on || PAYC.mode === 'off') PAYWAIT = []; return; }
+  payAutoBusy = true;
+  try {
+    const now = Date.now(), mode = PAYC.mode, wins = payAutoWins(now), wait = [], ready = [], spent = new Map(), day = payDay(now);
+    for (const o of PAYO.values()) if (o.mode === mode && o.auto && payDay(o.at) === day && o.status !== 'failed' && o.status !== 'cancelled') spent.set(o.user, (spent.get(o.user) || 0) + o.amount);
+    for (const w of wins) {
+      if (PAYSEEN.live.has(w.id) && mode === 'live') { wait.push([w, 'Lệnh trước không chuyển được — Admin xem rồi bấm chuyển']); continue; }
+      if (now - w.wonAt < A.delay * PAY_MIN) { wait.push([w, 'Đang chờ đủ ' + A.delay + ' phút']); continue; }
+      let u; try { u = payUnit([w.id]); } catch (e) { wait.push([w, e.message]); continue; } if (u.err) { wait.push([w, u.err]); continue; }
+      const sp = spent.get(w.user) || 0; if (sp + w.amount > A.perUser) { wait.push([w, 'Vượt mức tự chuyển ' + fmtVN(A.perUser) + 'đ / người / ngày']); continue; }
+      spent.set(w.user, sp + w.amount); ready.push(u);
+    }
+    let funds = Infinity;
+    if (ready.length && mode === 'live') {
+      try { funds = await payFunds(); } catch (e) { ready.splice(0).forEach(u => wait.push([u.wins[0], 'Chưa đọc được số dư ví: ' + e.message])); payWarn('bal', A.by, '⚠️ Tự chuyển thưởng đang chờ', 'Chưa đọc được số dư ví Bảo Kim: ' + e.message); }
+      if (PAYC.mode !== mode || !PAYC.auto.on) return;   // vừa bị tắt trong lúc đọc số dư
+    }
+    let used = payUsed(mode), n = 0, low = 0, over = 0;
+    for (const u0 of ready) {
+      const w = u0.wins[0]; let u; try { u = payUnit(u0.ids); } catch (e) { continue; } if (u.err) { wait.push([w, u.err]); continue; }   // kiểm tra lại sau khi chờ đọc số dư
+      if (used + u.amount > PAYC.perDay) { over++; wait.push([w, 'Hết hạn mức hôm nay của cả hệ thống']); continue; }
+      if (u.amount > funds) { low += u.amount; wait.push([w, 'Ví Bảo Kim không đủ tiền']); continue; }
+      if (n >= 20) { wait.push([w, 'Chờ lượt kế tiếp']); continue; }
+      payNew(u, { auto: true, by: PAY_SYS, actor: A.by }); used += u.amount; funds -= u.amount; n++;
+    }
+    PAYWAIT = wait.map(([w, why]) => ({ id: w.id, user: w.user, amount: w.amount, at: w.wonAt, why }));
+    if (low) payWarn('low', A.by, '💸 Ví Bảo Kim không đủ tiền', 'Còn thiếu để trả ' + fmtVN(low) + 'đ tiền thưởng đang chờ. Nạp thêm vào ví, hệ thống sẽ tự chuyển tiếp.');
+    if (over) payWarn('over' + day, A.by, '⛔ Hết hạn mức chuyển thưởng hôm nay', over + ' giải đang chờ. Nâng hạn mức ngày hoặc chờ sang ngày mai.', 864e5);
+    if (n) { console.log('[trả thưởng] hệ thống tạo ' + n + ' lệnh (' + mode + ')'); payRun(); }
+  } catch (e) { console.error('[trả thưởng] tự chuyển', e); } finally { payAutoBusy = false; }
+}
+function payNew(u, x) {   // ghi 1 lệnh mới vào sổ
+  const now = Date.now(), id = 'QD' + now.toString(36).toUpperCase() + crypto.randomBytes(5).toString('hex').toUpperCase();
+  payWrite({ id }, Object.assign({ mode: PAYC.mode, at: now, user: u.user, wins: u.wins.map(w => ({ id: w.id, col: w.col, histId: w.histId, prize: w.prize, amount: w.amount, wonAt: w.wonAt })), amount: u.amount, bank: u.bank, ref: u.ref, status: 'queued', note: '' }, x)); return id;
+}
+/* Kiểm tra kết quả -> Bot Quản Lý báo Ban Quản Trị (gộp các lệnh xong trong ~30 giây); 3 lệnh tự chuyển hỏng liền nhau -> tắt tự chuyển */
+let payRepAt = 0; const PAY_REP_FROM = Date.now() - 864e5;   // không báo lại lệnh cũ hơn 1 ngày
+function payReport() {
+  try {
+    const now = Date.now(), L = [...PAYO.values()].filter(o => o.mode === 'live' && o.at >= PAY_REP_FROM && o.rep !== o.status && (o.status === 'paid' || o.status === 'failed' || (o.status === 'unknown' && now - o.at > 3 * PAY_MIN))); if (!L.length) return;
+    if (L.some(o => now - o.upd < 5 * PAY_GAP) && now - payRepAt < 30000) return; payRepAt = now;
+    const by = new Map(); L.forEach(o => { const k = o.actor || o.by; if (!by.has(k)) by.set(k, []); by.get(k).push(o); });
+    for (const [u, a] of by) {
+      const ok = a.filter(o => o.status === 'paid'), bad = a.filter(o => o.status === 'failed'), un = a.filter(o => o.status === 'unknown'), ln = o => '• @' + o.user + ' — ' + fmtVN(o.amount) + 'đ' + (o.auto ? ' (hệ thống tự chuyển)' : ''), T = [], put = (h, l, f) => { if (l.length) T.push(h, ...l.slice(0, 20).map(f)); if (l.length > 20) T.push('… và ' + (l.length - 20) + ' lệnh nữa'); };
+      put('✅ Đã chuyển ' + ok.length + ' lệnh, tổng ' + fmtVN(ok.reduce((s, o) => s + o.amount, 0)) + 'đ:', ok, ln); put('❌ Không chuyển được ' + bad.length + ' lệnh:', bad, o => ln(o) + ': ' + (o.note || 'không rõ lý do')); put('⚠️ Chưa rõ kết quả ' + un.length + ' lệnh, cần bạn kiểm tra ở Trả thưởng:', un, ln);
+      payTell(u, '🤖 Báo cáo chuyển thưởng', T.join('\n'));
+    }
+    L.forEach(o => payWrite(o, { rep: o.status }));
+    const last = [...PAYO.values()].filter(o => o.mode === 'live' && o.auto && o.at >= (PAYC.auto.since || 0) && ['paid', 'failed', 'unknown'].includes(o.status)).sort((a, b) => b.at - a.at).slice(0, 3);
+    if (PAYC.auto.on && last.length === 3 && last.every(o => o.status !== 'paid')) { PAYC.auto.on = false; paySaveCfg(); payDrop('Tự chuyển đã dừng vì 3 lệnh hỏng liền nhau'); payTell(PAYC.auto.by, '⛔ Đã tắt tự chuyển thưởng', '3 lệnh liền nhau không thành công. Vào Trả thưởng xem lý do, sửa xong rồi bật lại.'); console.error('[trả thưởng] tắt tự chuyển: 3 lệnh hỏng liền nhau'); }
+  } catch (e) { console.error('[trả thưởng] báo cáo', e); }
+}
+setInterval(payAutoTick, PAY_AUTO_MS); setInterval(payReport, Math.min(10000, PAY_AUTO_MS));
 /* ---- Lệnh từ trang Admin > Trả thưởng ---- */
-const payView = o => ({ id: o.id, mode: o.mode, at: o.at, by: o.by, user: o.user, amount: o.amount, n: o.wins.length, wins: o.wins.map(w => w.id), bank: o.bank.bank, stk: '••••' + o.bank.accNo.slice(-4), accName: o.bank.accName, toName: o.toName || '', ref: o.ref, status: o.status, note: o.note || '', upd: o.upd });
+const payView = o => ({ id: o.id, mode: o.mode, auto: !!o.auto, at: o.at, by: o.by, user: o.user, amount: o.amount, n: o.wins.length, wins: o.wins.map(w => w.id), bank: o.bank.bank, stk: '••••' + o.bank.accNo.slice(-4), accName: o.bank.accName, toName: o.toName || '', ref: o.ref, status: o.status, note: o.note || '', upd: o.upd });
 function payState(conn) {
   const all = [...PAYO.values()], act = all.filter(o => PAY_ACTIVE.has(o.status)), rest = all.filter(o => !PAY_ACTIVE.has(o.status)).sort((a, b) => b.at - a.at).slice(0, 40);
   const own = [...(COLS.get('accounts') || new Map()).values()].some(x => x.d && x.d.owner === true), me = conn.u && findAccount(conn.u);
-  return { mode: PAYC.mode, hasKeys: !!(PAYC.clientId && PAYC.apiKey && PAYC.checksumKey), perOrder: PAYC.perOrder, perDay: PAYC.perDay, used: payUsed(PAYC.mode === 'test' ? 'test' : 'live'), broken: payBroken, balance: payBal,
+  return { mode: PAYC.mode, hasKeys: !!(PAYC.clientId && PAYC.apiKey && PAYC.checksumKey), perOrder: PAYC.perOrder, perDay: PAYC.perDay, used: payUsed(PAYC.mode === 'test' ? 'test' : 'live'), broken: payBroken, balance: payBal, auto: { on: PAYC.auto.on, since: PAYC.auto.since, by: PAYC.auto.by, delay: PAYC.auto.delay, perUser: PAYC.auto.perUser, srcs: PAYC.auto.srcs }, waiting: PAYWAIT.slice(0, 50), waitN: PAYWAIT.length,
     canCfg: isAdmin(conn), canLive: isAdmin(conn) && (!own || !!(me && me.d.owner === true)), orders: act.concat(rest).sort((a, b) => b.at - a.at).map(payView), busy: act.filter(o => o.mode === 'live').flatMap(o => o.wins.map(w => w.id)) };
 }
 function payPw(conn, m) { const a = conn.u && findAccount(conn.u); if (!a || typeof m.pw !== 'string' || !m.pw || a.d.pass !== m.pw) throw err('permission-denied', 'Mật khẩu của bạn không đúng'); }
 function payLog(conn, action, x) { try { commit([{ op: 'set', path: 'admin_logs/' + actId(), data: Object.assign({ type: 'payout', action, user: '(chuyển tự động)', by: conn.u || 'VPS', timestamp: Date.now() }, x || {}) }], null, ACT_LOCAL); } catch (e) {} }
-async function payBalance() { const d = await payCall('GET', '/v1/payouts-account/balance'); payBal = { amount: Math.round(+d.balance || 0), name: String(d.accountName || ''), at: Date.now() }; return payBal; }
+async function payBalance() { const d = await payCall('GET', '/v1/payouts-account/balance'); payBal = { amount: Math.round(+d.balance || 0), name: String(d.accountName || ''), at: Date.now() }; payBalOld = false; return payBal; }
+async function payFunds() {   // tiền còn chuyển được = số dư ví - các lệnh đang chờ gửi; không đọc được số dư -> báo lỗi, không cho chuyển
+  if (!payBal || payBalOld || Date.now() - payBal.at > 30000) await payBalance(); return payAvail();
+}
+function payAvail() {
+  if (!payBal) return 0; let hold = 0; for (const o of PAYO.values()) if (o.mode === 'live' && (o.status === 'queued' || o.status === 'sending')) hold += o.amount;
+  return Math.max(0, payBal.amount - hold);
+}
 async function payAdmin(conn, m) {
   if (!abCan(conn, 'payout')) throw err('permission-denied', 'Chỉ người được cấp quyền Trả thưởng');
   const cfgOnly = () => { if (!isAdmin(conn)) throw err('permission-denied', 'Chỉ Quản trị viên đổi được cài đặt chuyển tiền'); payPw(conn, m); };
   switch (m.fn) {
     case 'payState': return payState(conn);
-    case 'payStop': PAYC.mode = 'off'; payDrop('Đã bấm DỪNG'); paySaveCfg(); payLog(conn, 'auto_stop'); console.log('[trả thưởng] @' + conn.u + ' bấm DỪNG'); return payState(conn);
+    case 'payStop': PAYC.mode = 'off'; PAYC.auto.on = false; PAYWAIT = []; payDrop('Đã bấm DỪNG'); paySaveCfg(); payLog(conn, 'auto_stop'); console.log('[trả thưởng] @' + conn.u + ' bấm DỪNG'); return payState(conn);
     case 'payBalance': if (!isAdmin(conn)) throw err('permission-denied', 'Chỉ Quản trị viên'); await payBalance(); return payState(conn);
     case 'paySave': {
       cfgOnly(); const k = ['clientId', 'apiKey', 'checksumKey'], g = k.map(x => typeof m[x] === 'string' ? m[x].trim() : ''), N = Object.assign({}, PAYC);
       if (g.some(Boolean)) {
         if (!g.every(x => /^[\x21-\x7e]{8,200}$/.test(x))) throw err('invalid-argument', 'Nhập đủ cả 3 khóa payOS (Client ID, API Key, Checksum Key)');
         if ([...PAYO.values()].some(o => o.mode === 'live' && PAY_ACTIVE.has(o.status))) throw err('failed-precondition', 'Đang có lệnh chưa xong — chờ xong rồi mới đổi khóa');
-        k.forEach((x, i) => { N[x] = g[i]; }); N.mode = PAYC.mode === 'live' ? 'off' : PAYC.mode; payBal = null;
+        k.forEach((x, i) => { N[x] = g[i]; }); N.mode = PAYC.mode === 'live' ? 'off' : PAYC.mode; payBal = null; payBalOld = true;
       }
       const po = Math.round(+m.perOrder), pd = Math.round(+m.perDay);
       if (!(po >= 1000 && po <= PAY_MAX_ORDER) || !(pd >= po && pd <= PAY_MAX_DAY)) throw err('invalid-argument', 'Hạn mức sai: mỗi lệnh 1.000đ – ' + fmtVN(PAY_MAX_ORDER) + 'đ, mỗi ngày không nhỏ hơn mỗi lệnh và tối đa ' + fmtVN(PAY_MAX_DAY) + 'đ');
@@ -3184,25 +3276,34 @@ async function payAdmin(conn, m) {
       cfgOnly(); if (!['off', 'test', 'live'].includes(m.mode)) throw err('invalid-argument', 'Chế độ sai');
       if (m.mode !== 'off' && payBroken) throw err('failed-precondition', payBroken + ' — cần kiểm tra trên VPS trước');
       if (m.mode === 'live') { if (!payState(conn).canLive) throw err('permission-denied', 'Chỉ Chủ hệ thống bật được chuyển tiền thật'); await payBalance(); }   // khóa + IP phải chạy được mới cho bật
-      if (m.mode !== PAYC.mode) { PAYC.mode = m.mode; payDrop('Đã đổi chế độ'); paySaveCfg(); payLog(conn, 'auto_mode', { mode: m.mode }); console.log('[trả thưởng] @' + conn.u + ' đổi chế độ: ' + m.mode); }
+      if (m.mode !== PAYC.mode) { PAYC.mode = m.mode; if (PAYC.auto.on) { PAYC.auto = Object.assign({}, PAYC.auto, m.mode === 'live' ? { on: false } : { since: Date.now() }); } PAYWAIT = []; payDrop('Đã đổi chế độ'); paySaveCfg(); payLog(conn, 'auto_mode', { mode: m.mode }); console.log('[trả thưởng] @' + conn.u + ' đổi chế độ: ' + m.mode); }
       return payState(conn);
+    }
+    case 'payAuto': {   // bật / tắt / chỉnh tự chuyển khi trúng thưởng
+      if (m.on === false) { if (!isAdmin(conn)) throw err('permission-denied', 'Chỉ Quản trị viên'); PAYC.auto = Object.assign({}, PAYC.auto, { on: false }); PAYWAIT = []; for (const o of PAYO.values()) if (o.auto && o.status === 'queued') payWrite(o, { status: 'cancelled', note: 'Đã tắt tự chuyển' }); paySaveCfg(); payLog(conn, 'auto_win_off'); return payState(conn); }
+      cfgOnly(); if (!payState(conn).canLive) throw err('permission-denied', 'Chỉ Chủ hệ thống bật được tự chuyển'); if (PAYC.mode === 'off' || payBroken) throw err('failed-precondition', payBroken || 'Chọn Chạy thử hoặc Chuyển thật trước');
+      const dl = Math.round(+m.delay), pu = Math.round(+m.perUser), sr = PAY_COLS.filter(c => Array.isArray(m.srcs) && m.srcs.includes(c));
+      if (!(dl >= 1 && dl <= 1440)) throw err('invalid-argument', 'Thời gian chờ từ 1 đến 1440 phút'); if (!(pu >= 1000 && pu <= PAYC.perDay)) throw err('invalid-argument', 'Mức mỗi người mỗi ngày từ 1.000đ đến ' + fmtVN(PAYC.perDay) + 'đ'); if (!sr.length) throw err('invalid-argument', 'Chọn ít nhất 1 nguồn giải');
+      PAYC.auto = { on: true, since: PAYC.auto.on ? PAYC.auto.since : Date.now(), by: conn.u, delay: dl, perUser: pu, srcs: sr }; paySaveCfg(); payLog(conn, 'auto_win_on', { delay: dl, perUser: pu, srcs: sr, mode: PAYC.mode }); console.log('[trả thưởng] @' + conn.u + ' bật tự chuyển khi trúng thưởng (' + PAYC.mode + ')'); return payState(conn);
     }
     case 'payPreview': {
       if (PAYC.mode === 'off') throw err('failed-precondition', 'Chuyển tự động đang TẮT');
       const P = payPlan(m.units), used = payUsed(PAYC.mode); let fee = null, balance = null, warn = '';
       if (PAYC.mode === 'live' && P.ok.length) {
-        try { balance = (await payBalance()).amount; } catch (e) { warn = e.message; }
+        try { payBalOld = true; balance = await payFunds(); } catch (e) { warn = 'Chưa đọc được số dư ví: ' + e.message; }
         try { const u = P.ok[0], d = await payCall('POST', '/v1/payouts/estimate-credit', { referenceId: 'UOC' + actId(), amount: u.amount, description: u.ref, toBin: u.bank.bin, toAccountNumber: u.bank.accNo }); fee = +d.estimateCredit; if (!isFinite(fee)) fee = null; } catch (e) {}
       }
-      return { mode: PAYC.mode, units: P.units.map(u => ({ ids: u.ids, user: u.user, amount: u.amount, n: u.wins.length, bank: u.bank ? u.bank.bank : '', accNo: u.bank ? u.bank.accNo : '', accName: u.bank ? u.bank.accName : '', ref: u.ref || '', err: u.err || '' })), n: P.ok.length, total: P.total, used, perDay: PAYC.perDay, over: used + P.total > PAYC.perDay, balance, fee, warn };
+      return { mode: PAYC.mode, units: P.units.map(u => ({ ids: u.ids, user: u.user, amount: u.amount, n: u.wins.length, bank: u.bank ? u.bank.bank : '', accNo: u.bank ? u.bank.accNo : '', accName: u.bank ? u.bank.accName : '', ref: u.ref || '', err: u.err || '' })), n: P.ok.length, total: P.total, used, perDay: PAYC.perDay, over: used + P.total > PAYC.perDay, balance, low: PAYC.mode === 'live' && P.total > 0 && (balance === null || balance < P.total), fee, warn };
     }
     case 'paySend': {
+      if (PAYC.mode === 'live') await payFunds();   // đọc số dư TRƯỚC; từ đây trở xuống chạy liền một mạch, không chen lệnh khác
       const nk = String(m.nonce || ''); if (!/^[\w-]{8,60}$/.test(nk)) throw err('invalid-argument', 'Thiếu mã xác nhận'); if (PAYNONCE.has(nk)) return PAYNONCE.get(nk);   // mạng chập chờn gửi lại: không tạo lệnh lần 2
       if (PAYC.mode === 'off' || payBroken) throw err('failed-precondition', payBroken || 'Chuyển tự động đang TẮT'); if (m.mode !== PAYC.mode) throw err('aborted', 'Chế độ vừa đổi, xem lại rồi bấm lại');
       const P = payPlan(m.units), bad = P.units.find(u => u.err); if (bad) throw err('aborted', '@' + bad.user + ': ' + bad.err);
       if (P.ok.length !== +m.n || P.total !== +m.total) throw err('aborted', 'Danh sách vừa thay đổi, xem lại rồi bấm lại');
       if (payUsed(PAYC.mode) + P.total > PAYC.perDay) throw err('failed-precondition', 'Vượt hạn mức hôm nay (' + fmtVN(PAYC.perDay) + 'đ)');
-      const now = Date.now(), ids = []; try { for (const u of P.ok) { const id = 'QD' + now.toString(36).toUpperCase() + crypto.randomBytes(5).toString('hex').toUpperCase(); payWrite({ id }, { mode: PAYC.mode, at: now, by: conn.u, user: u.user, wins: u.wins.map(w => ({ id: w.id, col: w.col, histId: w.histId, prize: w.prize, amount: w.amount, wonAt: w.wonAt })), amount: u.amount, bank: u.bank, ref: u.ref, status: 'queued', note: '' }); ids.push(id); } }
+      const funds = PAYC.mode === 'live' ? payAvail() : Infinity; if (P.total > funds) throw err('failed-precondition', 'Ví Bảo Kim không đủ tiền: còn ' + fmtVN(funds) + 'đ, cần ' + fmtVN(P.total) + 'đ');
+      const ids = []; try { for (const u of P.ok) ids.push(payNew(u, { by: conn.u })); }
       catch (e) { for (const id of ids) { const o = PAYO.get(id); if (o) { o.status = 'cancelled'; payIndex(o); } } console.error('[trả thưởng] không ghi được sổ lệnh', e); throw err('internal', 'Không ghi được sổ lệnh (ổ đĩa đầy?) — chưa chuyển lệnh nào'); }
       const res = { ids, n: ids.length, total: P.total, mode: PAYC.mode }; PAYNONCE.set(nk, res); if (PAYNONCE.size > 500) PAYNONCE.delete(PAYNONCE.keys().next().value);
       payLog(conn, PAYC.mode === 'live' ? 'auto_send' : 'auto_test', { amount: P.total, count: ids.length }); payRun(); return res;
