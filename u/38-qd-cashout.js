@@ -56,6 +56,7 @@
                 var st = status(x.id), t = new Date(x.timestamp || 0), when = p2(t.getHours()) + ':' + p2(t.getMinutes()) + ' ' + p2(t.getDate()) + '/' + p2(t.getMonth() + 1);
                 var badge = st && st.status === 'paid' ? '<span class="co2-st ok">✅ Đã chuyển ' + (function (d) { return p2(d.getDate()) + '/' + p2(d.getMonth() + 1); })(new Date(st.paidAt || 0)) + '</span>'
                     : st && st.status === 'rejected' ? '<span class="co2-st no">✖ Không duyệt · đã hoàn điểm</span>' : '<span class="co2-st wait">⏳ Chờ chuyển khoản</span>';
+                if (window.PayoutUser && PayoutUser.code) badge = '<div style="text-align:right;min-width:0;max-width:60%">' + badge + '<div class="inv2-code" style="font-size:12px">Mã giải: <b>' + PayoutUser.code('point_cashout_' + x.id) + '</b>' + (st && st.txn ? '<br>Mã tham chiếu: <b>' + String(st.txn).replace(/[&<>"]/g, '') + '</b>' : '') + '</div></div>';
                 return '<div class="co2-row"><div><b>' + vnd(x.amount) + '</b><small>−' + fmt(x.points) + ' điểm · ' + when + '</small></div>' + badge + '</div>';
             }).join('') : '<div class="co2-empty">Chưa có lần đổi nào.</div>';
         }

@@ -66,12 +66,14 @@
             if (!r || !(r.money > 0) || !COL[r.src] || !r.id) return null;
             return PU.pays[COL[r.src] + '_' + r.id] || null;
         };
+        /* Mã giải: giống mã Ban Quản Trị thấy ở Trả thưởng -> đọc mã này khi hỏi về tiền thưởng */
+        PU.code = function (id) { var h = 2166136261, k = String(id || ''); for (var i = 0; i < k.length; i++) { h ^= k.charCodeAt(i); h = Math.imul(h, 16777619); } h ^= h >>> 13; h = Math.imul(h, 2246822507); h ^= h >>> 16; return (/^spin_history_/.test(k) ? 'VQ' : /^lucky_rewards_/.test(k) ? 'QS' : /^tournament_prize_/.test(k) ? 'GD' : /^point_cashout_/.test(k) ? 'DD' : 'RLX') + (h >>> 0).toString(36).toUpperCase().slice(-4).padStart(4, '0'); };
         PU.badge = function (r) {
             if (!PU.cfg.on || !(r && r.money > 0)) return '';
-            var p = PU.status(r);
-            if (p && p.status === 'paid') { var t = new Date(p.paidAt || 0); return '<span class="inv2-pay ok">✅ Đã chuyển khoản ' + p2(t.getDate()) + '/' + p2(t.getMonth() + 1) + '</span>'; }
-            if (p && p.status === 'rejected') return '<span class="inv2-pay no">✖ Không được trả' + (p.note ? ': ' + esc(p.note) : '') + '</span>';
-            return '<span class="inv2-pay wait">⏳ Chờ BQT chuyển khoản' + (PU.bank ? '' : ' · cần khai tài khoản nhận') + '</span>';
+            var p = PU.status(r), cd = COL[r.src] && r.id ? '<div class="inv2-row-src inv2-code">Mã giải: <b>' + PU.code(COL[r.src] + '_' + r.id) + '</b>' + (p && p.txn ? '<br>Mã tham chiếu: <b>' + esc(p.txn) + '</b>' : '') + '</div>' : '';
+            if (p && p.status === 'paid') { var t = new Date(p.paidAt || 0); return '<span class="inv2-pay ok">✅ Đã chuyển khoản ' + p2(t.getDate()) + '/' + p2(t.getMonth() + 1) + '</span>' + cd; }
+            if (p && p.status === 'rejected') return '<span class="inv2-pay no">✖ Không được trả' + (p.note ? ': ' + esc(p.note) : '') + '</span>' + cd;
+            return '<span class="inv2-pay wait">⏳ Chờ BQT chuyển khoản' + (PU.bank ? '' : ' · cần khai tài khoản nhận') + '</span>' + cd;
         };
         function totals() {
             var t = { won: 0, paid: 0, wait: 0 };

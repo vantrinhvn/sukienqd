@@ -18,7 +18,7 @@ const { DatabaseSync } = require('node:sqlite');
 const PORT = +process.env.PORT || 8787;
 const DATA = process.env.DATA || path.join(__dirname, 'data');
 const BK = path.join(DATA, 'backup');
-const VER = 'qd-vps-41';
+const VER = 'qd-vps-42';
 const SRC_URL = 'https://raw.githubusercontent.com/vantrinhvn/sukienqd/main/vps/server.js';
 fs.mkdirSync(BK, { recursive: true });
 
@@ -3022,6 +3022,12 @@ function payWin(id) {   // đọc lại 1 giải từ dữ liệu gốc -> { id,
   if (c === 'point_cashout') { if (d.refunded || d.status === 'rejected') throw err('failed-precondition', 'Đơn đổi điểm đã hoàn / từ chối'); return mk(d.user, d.result, d.amount, d.timestamp); }
   return mk(d.userId || d.user, d.result, payMoney(d.result), d.timestamp);
 }
+function payCode(id) {   // mã giải (cố định theo giải, giống {MAGD} của 1 giải): VQ7F2A, RLX..., QS..., GD..., DD...
+  let h = 2166136261; for (let i = 0; i < id.length; i++) { h ^= id.charCodeAt(i); h = Math.imul(h, 16777619); } h ^= h >>> 13; h = Math.imul(h, 2246822507); h ^= h >>> 16;
+  const S = { spin_history: 'VQ', tranhthuong_history: 'RLX', lucky_rewards: 'QS', tournament_prize: 'GD', point_cashout: 'DD' }, c = PAY_COLS.find(k => id.startsWith(k + '_'));
+  return S[c] + (h >>> 0).toString(36).toUpperCase().slice(-4).padStart(4, '0');
+}
+const payTxn = o => o.bankRef || o.id;   // mã tham chiếu: của ngân hàng (nếu payOS trả về), không có thì mã lệnh gửi payOS
 function payRef(user, wins, total) {   // nội dung chuyển khoản theo mẫu ở Trả thưởng (cắt 25 ký tự: an toàn mọi ngân hàng)
   const c = setting('payout_config') || {}, S = { spin_history: 'VQ', tranhthuong_history: 'RLX', lucky_rewards: 'QS', tournament_prize: 'GD', point_cashout: 'DD' }, src = [...new Set(wins.map(w => S[w.col]))], p2 = n => String(n).padStart(2, '0'), d = new Date(Date.now() + 7 * 3600e3);
   let h = 2166136261; const k = wins.map(w => w.id).join('|'); for (let i = 0; i < k.length; i++) { h ^= k.charCodeAt(i); h = Math.imul(h, 16777619); } h ^= h >>> 13; h = Math.imul(h, 2246822507); h ^= h >>> 16;
@@ -3094,9 +3100,10 @@ function payApply(o, d) {   // cập nhật lệnh theo trả lời của payOS;
 function payDone(o) {   // đã chuyển xong -> ghi "Đã chuyển" + nhật ký + bot nhắn người nhận (chạy lại được, không ghi trùng)
   if (o.synced) return; const now = o.paidAt || Date.now(), W = [];
   try {
-    for (const w of o.wins) if (!getDoc('payouts/' + w.id)) W.push({ op: 'set', path: 'payouts/' + w.id, data: { user: o.user, col: w.col, histId: w.histId, prize: w.prize, amount: w.amount, wonAt: w.wonAt, status: 'paid', paidAt: now, by: o.by, method: 'auto', ref: o.ref, bank: o.bank, batch: o.id, note: o.auto ? 'Hệ thống tự chuyển' : '' } });
+    for (const w of o.wins) if (!getDoc('payouts/' + w.id)) W.push({ op: 'set', path: 'payouts/' + w.id, data: { user: o.user, col: w.col, histId: w.histId, prize: w.prize, amount: w.amount, wonAt: w.wonAt, status: 'paid', paidAt: now, by: o.by, method: 'auto', ref: o.ref, bank: o.bank, batch: o.id, code: payCode(w.id), txn: payTxn(o), note: o.auto ? 'Hệ thống tự chuyển' : '' } });
     W.push({ op: 'set', path: 'admin_logs/pay_' + o.id, data: { type: 'payout', action: 'paid', user: o.user, amount: o.amount, count: o.wins.length, method: 'auto', batch: o.id, by: o.by, timestamp: now } });
     const m = payMsg(o, now); if (m) W.push(m);
+    W.push(abPush(o.user, '💵 Đã chuyển ' + fmtVN(o.amount) + 'đ tiền thưởng', 'Giải: ' + o.wins.slice(0, 10).map(w => w.prize + ' (mã ' + payCode(w.id) + ')').join(', ').slice(0, 500) + '. Tài khoản nhận: ' + o.bank.bank + ' ••••' + o.bank.accNo.slice(-4) + '. Mã tham chiếu: ' + payTxn(o) + '. Chưa thấy tiền thì gửi mã này cho Ban Quản Trị.', now, 'payout'));   // hộp chuông Thông báo của người nhận
     commit(W, null, ACT_LOCAL); payWrite(o, { synced: true });
   } catch (e) { console.error('[trả thưởng] ghi nhận lệnh ' + o.id + ' lỗi, sẽ thử lại', e); }
 }
@@ -3105,8 +3112,8 @@ function payMsg(o, now) {   // tin báo "Đã chuyển tiền thưởng" (mẫu 
   const c = setting('payout_notify') || {}; if (c.on === false) return null;
   const who = o.actor || o.by; let from = c.sender && c.sender !== '@me' ? c.sender : who; if (!['admin', 'manager'].includes(roleOf(from))) from = who; if (!from || from === o.user || !findAccount(from)) return null;
   const a = (findAccount(o.user) || {}).d || {}, d = new Date(now + 7 * 3600e3), p2 = n => String(n).padStart(2, '0'), N = { spin_history: '🎡 Vòng Quay', tranhthuong_history: '🧧 Rút Lì Xì', lucky_rewards: '🎯 Quay Số', tournament_prize: '🏆 Giải Đấu', point_cashout: '💱 Đổi Điểm' };
-  const v = { HOTEN: a.fullName || a.name || o.user, USER: o.user, TIEN: fmtVN(o.amount) + 'đ', SOGIAI: o.wins.length, DSGIAI: o.wins.map(w => '• ' + N[w.col] + ': ' + w.prize).join('\n'), GIAI: o.wins.map(w => w.prize).join(', '), NGANHANG: o.bank.bank, STK: '••••' + o.bank.accNo.slice(-4), CHUTK: o.bank.accName, NOIDUNG: o.ref, CACH: 'Chuyển tự động', GIO: p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()), NGAY: p2(d.getUTCDate()) + '/' + p2(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear(), NGUOICHUYEN: o.auto ? PAY_SYS : o.by };
-  const text = String(c.tpl || PAY_TPL).replace(/\{([A-Z]+)\}/g, (m, k) => v[k] === undefined ? m : String(v[k]));
+  const v = { HOTEN: a.fullName || a.name || o.user, USER: o.user, TIEN: fmtVN(o.amount) + 'đ', SOGIAI: o.wins.length, DSGIAI: o.wins.map(w => '• ' + N[w.col] + ': ' + w.prize + ' (mã ' + payCode(w.id) + ')').join('\n'), MATC: payTxn(o), GIAI: o.wins.map(w => w.prize).join(', '), NGANHANG: o.bank.bank, STK: '••••' + o.bank.accNo.slice(-4), CHUTK: o.bank.accName, NOIDUNG: o.ref, CACH: 'Chuyển tự động', GIO: p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()), NGAY: p2(d.getUTCDate()) + '/' + p2(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear(), NGUOICHUYEN: o.auto ? PAY_SYS : o.by };
+  const tpl = String(c.tpl || PAY_TPL), text = (/\{MATC\}/.test(tpl) ? tpl : tpl + '\n🔖 Mã tham chiếu: {MATC}').replace(/\{([A-Z]+)\}/g, (m, k) => v[k] === undefined ? m : String(v[k]));
   return { op: 'set', path: 'private_chat/' + actId(), data: { conversationId: [from, o.user].sort().join('_'), from, to: o.user, text, imageUrl: null, time: now, read: false, heart: false, hearts: [], readBy: [], auto: 'payout', autoBy: o.by, payoutBatch: o.id, amount: o.amount } };
 }
 function payDrop(note) { for (const o of PAYO.values()) if (o.status === 'queued') payWrite(o, { status: 'cancelled', note }); }
@@ -3206,7 +3213,7 @@ async function payAutoTick() {
       if (n >= 20) { wait.push([w, 'Chờ lượt kế tiếp']); continue; }
       payNew(u, { auto: true, by: PAY_SYS, actor: A.by }); used += u.amount; funds -= u.amount; n++;
     }
-    PAYWAIT = wait.map(([w, why]) => ({ id: w.id, user: w.user, amount: w.amount, at: w.wonAt, why }));
+    PAYWAIT = wait.map(([w, why]) => ({ id: w.id, code: payCode(w.id), user: w.user, amount: w.amount, at: w.wonAt, why }));
     if (low) payWarn('low', A.by, '💸 Ví Bảo Kim không đủ tiền', 'Còn thiếu để trả ' + fmtVN(low) + 'đ tiền thưởng đang chờ. Nạp thêm vào ví, hệ thống sẽ tự chuyển tiếp.');
     if (over) payWarn('over' + day, A.by, '⛔ Hết hạn mức chuyển thưởng hôm nay', over + ' giải đang chờ. Nâng hạn mức ngày hoặc chờ sang ngày mai.', 864e5);
     if (n) { console.log('[trả thưởng] hệ thống tạo ' + n + ' lệnh (' + mode + ')'); payRun(); }
@@ -3224,7 +3231,7 @@ function payReport() {
     if (L.some(o => now - o.upd < 5 * PAY_GAP) && now - payRepAt < 30000) return; payRepAt = now;
     const by = new Map(); L.forEach(o => { const k = o.actor || o.by; if (!by.has(k)) by.set(k, []); by.get(k).push(o); });
     for (const [u, a] of by) {
-      const ok = a.filter(o => o.status === 'paid'), bad = a.filter(o => o.status === 'failed'), un = a.filter(o => o.status === 'unknown'), ln = o => '• @' + o.user + ' — ' + fmtVN(o.amount) + 'đ' + (o.auto ? ' (hệ thống tự chuyển)' : ''), T = [], put = (h, l, f) => { if (l.length) T.push(h, ...l.slice(0, 20).map(f)); if (l.length > 20) T.push('… và ' + (l.length - 20) + ' lệnh nữa'); };
+      const ok = a.filter(o => o.status === 'paid'), bad = a.filter(o => o.status === 'failed'), un = a.filter(o => o.status === 'unknown'), ln = o => '• @' + o.user + ' — ' + fmtVN(o.amount) + 'đ · ' + o.wins.slice(0, 5).map(w => payCode(w.id)).join(', ') + (o.status === 'paid' ? ' · mã TC ' + payTxn(o) : ' · lệnh ' + o.id) + (o.auto ? ' (hệ thống tự chuyển)' : ''), T = [], put = (h, l, f) => { if (l.length) T.push(h, ...l.slice(0, 20).map(f)); if (l.length > 20) T.push('… và ' + (l.length - 20) + ' lệnh nữa'); };
       put('✅ Đã chuyển ' + ok.length + ' lệnh, tổng ' + fmtVN(ok.reduce((s, o) => s + o.amount, 0)) + 'đ:', ok, ln); put('❌ Không chuyển được ' + bad.length + ' lệnh:', bad, o => ln(o) + ': ' + (o.note || 'không rõ lý do')); put('⚠️ Chưa rõ kết quả ' + un.length + ' lệnh, cần bạn kiểm tra ở Trả thưởng:', un, ln);
       payTell(u, '🤖 Báo cáo chuyển thưởng', T.join('\n'));
     }
@@ -3235,7 +3242,7 @@ function payReport() {
 }
 setInterval(payAutoTick, PAY_AUTO_MS); setInterval(payReport, Math.min(10000, PAY_AUTO_MS));
 /* ---- Lệnh từ trang Admin > Trả thưởng ---- */
-const payView = o => ({ id: o.id, mode: o.mode, auto: !!o.auto, at: o.at, by: o.by, user: o.user, amount: o.amount, n: o.wins.length, wins: o.wins.map(w => w.id), bank: o.bank.bank, stk: '••••' + o.bank.accNo.slice(-4), accName: o.bank.accName, toName: o.toName || '', ref: o.ref, status: o.status, note: o.note || '', upd: o.upd });
+const payView = o => ({ id: o.id, mode: o.mode, auto: !!o.auto, at: o.at, by: o.by, user: o.user, amount: o.amount, n: o.wins.length, wins: o.wins.map(w => w.id), bank: o.bank.bank, stk: '••••' + o.bank.accNo.slice(-4), accName: o.bank.accName, toName: o.toName || '', codes: o.wins.map(w => payCode(w.id)), txn: payTxn(o), ref: o.ref, status: o.status, note: o.note || '', upd: o.upd });
 function payState(conn) {
   const all = [...PAYO.values()], act = all.filter(o => PAY_ACTIVE.has(o.status)), rest = all.filter(o => !PAY_ACTIVE.has(o.status)).sort((a, b) => b.at - a.at).slice(0, 40);
   const own = [...(COLS.get('accounts') || new Map()).values()].some(x => x.d && x.d.owner === true), me = conn.u && findAccount(conn.u);

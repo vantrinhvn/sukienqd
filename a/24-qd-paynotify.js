@@ -28,7 +28,7 @@
             var wins = x.wins || [];
             var v = {
                 HOTEN: (acc && (acc.fullName || acc.name)) || x.user, USER: x.user, TIEN: vnd(x.total), SOGIAI: wins.length,
-                DSGIAI: wins.map(function (w) { return '• ' + (SRC[w.col] || 'Giải') + ': ' + (w.prize || '') + (w.amount && !/\d/.test(w.prize || '') ? ' — ' + vnd(w.amount) : '') + (w.wonAt ? ' (trúng ' + dm(w.wonAt) + ')' : ''); }).join('\n'),
+                DSGIAI: wins.map(function (w) { return '• ' + (SRC[w.col] || 'Giải') + ': ' + (w.prize || '') + (w.amount && !/\d/.test(w.prize || '') ? ' — ' + vnd(w.amount) : '') + (w.wonAt ? ' (trúng ' + dm(w.wonAt) + ')' : '') + (w.id && window.PayoutAdmin && PayoutAdmin.code ? ' · mã ' + PayoutAdmin.code(w.id) : ''); }).join('\n'),
                 GIAI: wins.map(function (w) { return w.prize || ''; }).join(', '),
                 NGANHANG: (x.bank && x.bank.bank) || '(chưa khai)', STK: mask(x.bank && x.bank.accNo), CHUTK: (x.bank && x.bank.accName) || '',
                 NOIDUNG: x.ref || '', CACH: METHOD[meta.method] || meta.method || '', GIO: hm(meta.paidAt), NGAY: dmy(meta.paidAt), NGUOICHUYEN: meta.by || ''
@@ -64,11 +64,15 @@
                     auto: 'payout', autoBy: meta.by, payoutBatch: meta.batch || '', amount: x.total }];
             });
             if (!ops.length) return;
+            var chat = ops; ops = ops.concat(users.map(function (u) {   // hộp chuông Thông báo của người nhận
+                var x = by[u], cd = window.PayoutAdmin && PayoutAdmin.code;
+                return [db.collection('push_broadcast').doc(), { title: '💵 Đã chuyển ' + vnd(x.total) + ' tiền thưởng', body: 'Giải: ' + x.wins.slice(0, 10).map(function (w) { return (w.prize || '') + (cd && w.id ? ' (mã ' + cd(w.id) + ')' : ''); }).join(', ').slice(0, 500) + '. Tài khoản nhận: ' + ((x.bank && x.bank.bank) || '') + ' ' + mask(x.bank && x.bank.accNo) + (x.ref ? '. Nội dung chuyển khoản: ' + x.ref : '') + '. Chưa thấy tiền thì gửi mã giải cho Ban Quản Trị.', image: '', target: u, status: 'pending', createdAt: Date.now(), by: meta.by, kind: 'payout' }];
+            }));
             try {
                 for (var j = 0; j < ops.length; j += 400) { var b = db.batch(); ops.slice(j, j + 400).forEach(function (o) { b.set(o[0], o[1]); }); await b.commit(); }
-                db.collection('admin_logs').add({ type: 'payout', action: 'notify', user: ops.length === 1 ? ops[0][1].to : '(' + ops.length + ' người)', users: ops.map(function (o) { return o[1].to; }).slice(0, 200), from: from, by: meta.by, batch: meta.batch || '', timestamp: Date.now() }).catch(function () {});
-                db.collection('settings').doc('payout_notify').set({ lastAt: Date.now(), lastCount: ops.length, lastBy: meta.by }, { merge: true }).catch(function () {});
-                toast('🤖 Bot đã nhắn báo chuyển tiền cho ' + (ops.length === 1 ? '<b>' + esc(ops[0][1].to) + '</b>' : ops.length + ' người') + ' (từ tài khoản <b>' + esc(from) + '</b>).', 'info');
+                db.collection('admin_logs').add({ type: 'payout', action: 'notify', user: chat.length === 1 ? chat[0][1].to : '(' + chat.length + ' người)', users: chat.map(function (o) { return o[1].to; }).slice(0, 200), from: from, by: meta.by, batch: meta.batch || '', timestamp: Date.now() }).catch(function () {});
+                db.collection('settings').doc('payout_notify').set({ lastAt: Date.now(), lastCount: chat.length, lastBy: meta.by }, { merge: true }).catch(function () {});
+                toast('🤖 Bot đã nhắn báo chuyển tiền cho ' + (chat.length === 1 ? '<b>' + esc(chat[0][1].to) + '</b>' : chat.length + ' người') + ' (từ tài khoản <b>' + esc(from) + '</b>).', 'info');
             } catch (e) { console.warn('[Bot báo chuyển tiền]', e); toast('Đã ghi nhận chuyển tiền, nhưng bot chưa nhắn được tin báo (không đủ quyền hoặc mất kết nối máy chủ).', 'warning'); }
         }
 

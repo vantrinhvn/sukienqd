@@ -64,6 +64,8 @@
             var out = String(tpl || DEF_TPL).replace(/\{(MA|USER|SOGIAI|TIEN|NGAY|NGUON|MAGD)\}/gi, function (m, k) { return v[k.toUpperCase()]; });
             return fold(out).toUpperCase().replace(/[^A-Z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 50);
         }
+        /* Mã giải: cố định theo từng giải (giống {MAGD}), thành viên thấy cùng mã này trong Túi đồ */
+        var codeOf = PA.code = function (id) { var h = 2166136261, k = String(id || ''); for (var i = 0; i < k.length; i++) { h ^= k.charCodeAt(i); h = Math.imul(h, 16777619); } h ^= h >>> 13; h = Math.imul(h, 2246822507); h ^= h >>> 16; return (/^spin_history_/.test(k) ? 'VQ' : /^lucky_rewards_/.test(k) ? 'QS' : /^tournament_prize_/.test(k) ? 'GD' : /^point_cashout_/.test(k) ? 'DD' : 'RLX') + (h >>> 0).toString(36).toUpperCase().slice(-4).padStart(4, '0'); };
         function refOf(x) { if (typeof x === 'string') x = groups().filter(function (g) { return g.user === x; })[0] || { user: x }; return refBuild(PA.cfg.tpl, PA.cfg.prefix, x); }
         function sample() { var g = groups().filter(function (x) { return x.wins.length; }); return g[0] || { user: 'binh', wins: [{ col: 'spin_history' }, { col: 'tranhthuong_history' }], total: 70000 }; }
         var BAD_WORDS = /\b(CA CUOC|DANH BAC|CO BAC|THANG CUOC|XO SO|LO DE|NAP TIEN GAME|VAY|NO|CHUYEN NHAM|LUA DAO)\b/;
@@ -195,7 +197,7 @@
             if (PA.tab === 'bank') return renderBanks(q);
             var f = ($('po-f') || {}).value || '', us = units(), split = PA.mode === 'split';
             Object.keys(PA.sel).forEach(function (k) { if (!us.some(function (x) { return x.key === k && x.ready; })) delete PA.sel[k]; });
-            var rows = us.filter(function (x) { return (match(x, q) || (split && fold(x.wins[0].prize).toLowerCase().indexOf(q) >= 0)) && (!f || (f === 'ready' ? !!x.bank : f === 'nobank' ? !x.bank : x.flags.length)); });
+            var rows = us.filter(function (x) { return (match(x, q) || (split && fold(x.wins[0].prize).toLowerCase().indexOf(q) >= 0) || (q && x.wins.some(function (w) { return codeOf(w.id).toLowerCase().indexOf(q) >= 0; }))) && (!f || (f === 'ready' ? !!x.bank : f === 'nobank' ? !x.bank : x.flags.length)); });
             var sel = us.filter(function (x) { return PA.sel[x.key]; }), selSum = sel.reduce(function (a, x) { return a + x.total; }, 0), selPeople = {}; sel.forEach(function (x) { selPeople[x.user] = 1; });
             $('po-selinfo').textContent = sel.length ? 'Đã chọn ' + (split ? sel.length + ' giải · ' + Object.keys(selPeople).length + ' người' : sel.length + ' người') + ' · ' + vnd(selSum) : (split ? 'Mỗi giải là 1 lần chuyển riêng — chọn giải để xuất file / đánh dấu đã chuyển' : 'Chọn người để xuất file chuyển theo lô / đánh dấu đã chuyển');
             $('po-all').checked = us.some(function (x) { return x.ready; }) && us.filter(function (x) { return x.ready; }).every(function (x) { return PA.sel[x.key]; });
@@ -208,7 +210,7 @@
                     var head = x.user !== lastU; lastU = x.user;
                     return '<div class="po-g po-one' + (PA.sel[x.key] ? ' sel' : '') + (head ? ' first' : '') + '" data-k="' + k + '">' + cb
                         + '<div class="po-u"><b>' + u + '</b><small>' + esc(acc.fullName || '') + (x.of > 1 ? (acc.fullName ? ' · ' : '') + 'giải ' + x.idx + '/' + x.of : '') + '</small></div>'
-                        + '<div class="po-bk"><div class="po-prz"><span class="src">' + SRCN[w0.col] + '</span> <b>' + esc(w0.prize) + '</b> <span class="text-muted">· ' + fdt(w0.wonAt) + '</span></div>' + bankHtml(x) + flagsHtml(x.flags) + '</div>'
+                        + '<div class="po-bk"><div class="po-prz"><span class="src">' + SRCN[w0.col] + '</span> <b>' + esc(w0.prize) + '</b> <span class="text-muted">· mã <b>' + codeOf(w0.id) + '</b> · ' + fdt(w0.wonAt) + '</span></div>' + bankHtml(x) + flagsHtml(x.flags) + '</div>'
                         + '<div class="po-amt"><b>' + vnd(x.total) + '</b><button type="button" data-id="' + esc(w0.id) + '" onclick="PayoutAdmin.reject(this.dataset.id, this)">Không trả</button></div>'
                         + '<div class="po-act">' + actBtns(x.key, x) + '</div></div>';
                 }
@@ -219,7 +221,7 @@
                     + '<div class="po-amt"><b>' + vnd(x.total) + '</b><button type="button" data-k="' + k + '" onclick="PayoutAdmin.toggleOpen(this.dataset.k)">' + (op ? 'Ẩn chi tiết' : 'Xem ' + x.wins.length + ' giải') + '</button></div>'
                     + '<div class="po-act">' + actBtns(x.key, x) + '</div>'
                     + (op ? '<div class="po-det">' + x.wins.map(function (w) {   // gộp nhưng vẫn chuyển được từng giải
-                        return '<div class="po-w"><span><b>' + esc(w.prize) + '</b> <span class="text-muted">· ' + SRCN[w.col] + '</span></span><span class="t">' + fdt(w.wonAt) + '</span>'
+                        return '<div class="po-w"><span><b>' + esc(w.prize) + '</b> <span class="text-muted">· mã ' + codeOf(w.id) + ' · ' + SRCN[w.col] + '</span></span><span class="t">' + fdt(w.wonAt) + '</span>'
                             + (x.bank ? '<button type="button" data-k="' + esc(w.id) + '" onclick="PayoutAdmin.qr(this.dataset.k)">QR riêng</button>' : '')
                             + (x.bank ? '<button type="button" data-k="' + esc(w.id) + '" onclick="PayoutAdmin.mark(this.dataset.k, this)">Đã chuyển</button>' : '')
                             + '<button type="button" data-id="' + esc(w.id) + '" onclick="PayoutAdmin.reject(this.dataset.id, this)">Không trả</button></div>';
@@ -230,7 +232,7 @@
         function renderDone(q) {
             var list = $('po-list');
             var arr = Object.keys(PA.pays).map(function (k) { var p = PA.pays[k]; p._id = k; return p; })
-                .filter(function (p) { return !q || fold([p.user, p.prize, p.ref, p.bank && p.bank.accNo, p.by].join(' ')).toLowerCase().indexOf(q) >= 0; })
+                .filter(function (p) { return !q || fold([p.user, p.prize, p.ref, p.bank && p.bank.accNo, p.by, codeOf(p._id), p.txn, p.batch].join(' ')).toLowerCase().indexOf(q) >= 0; })
                 .sort(function (a, b) { return (b.paidAt || 0) - (a.paidAt || 0); });
             if (!arr.length) { list.innerHTML = '<div class="po-empty">Chưa có giải nào được xử lý.</div>'; return; }
             var LIM = 300, last = '', h = '';
@@ -239,7 +241,7 @@
                 if (day !== last) { last = day; h += '<div class="po-day">📅 ' + esc(day) + '</div>'; }
                 var M = { qr: 'Quét VietQR', batch: 'Chuyển theo lô', manual: 'Đánh dấu tay', auto: 'Chuyển tự động' };
                 h += '<div class="po-h" data-id="' + esc(p._id) + '"><span class="text-muted">' + p2(t.getHours()) + ':' + p2(t.getMinutes()) + '</span>'
-                    + '<span><b class="text-main">' + esc(p.user) + '</b><div class="text-xs text-muted">' + esc(p.prize || '') + ' · ' + (SRCN[p.col] || '') + '</div></span>'
+                    + '<span><b class="text-main">' + esc(p.user) + '</b><div class="text-xs text-muted">' + esc(p.prize || '') + ' · ' + (SRCN[p.col] || '') + ' · mã <b>' + codeOf(p._id) + '</b>' + (p.txn ? ' · mã tham chiếu <b>' + esc(p.txn) + '</b>' : '') + '</div></span>'
                     + '<span class="bkx text-sm">' + (p.status === 'paid' ? (p.bank ? esc(bankOf(p.bank)) + ' · ' + esc(p.bank.accNo) + ' · ' : '') + esc(M[p.method] || '') + (p.ref ? ' · ND: <b>' + esc(p.ref) + '</b>' : '') + ' · bởi ' + esc(p.by || '') : esc(p.note || 'Không trả') + ' · bởi ' + esc(p.by || '')) + '</span>'
                     + '<span class="st ' + esc(p.status) + '">' + (p.status === 'paid' ? '✅ ' + vnd(p.amount) : '✖ Không trả') + '</span>'
                     + '<button type="button" onclick="PayoutAdmin.undo(this.closest(\'.po-h\').dataset.id, this)">Hoàn tác</button></div>';
@@ -291,7 +293,7 @@
                 try {   // Bot báo "Đã chuyển tiền thưởng": nhắn riêng cho từng người nhận bằng tài khoản BQT (Trả thưởng > thẻ Bot báo)
                     if (window.QDPayNotify) QDPayNotify.send(gs.map(function (x) {
                         return { user: x.user, total: x.total, ref: refOf(x), bank: x.bank ? { bank: bankOf(x.bank), accNo: x.bank.accNo, accName: x.bank.accName || '' } : null,
-                            wins: x.wins.map(function (w) { return { col: w.col, prize: w.prize, amount: w.amount, wonAt: w.wonAt }; }) };
+                            wins: x.wins.map(function (w) { return { id: w.id, col: w.col, prize: w.prize, amount: w.amount, wonAt: w.wonAt }; }) };
                     }), { method: method, paidAt: t, by: me(), batch: batchId });
                 } catch (e) { console.warn('[Bot báo chuyển tiền]', e); }
                 return { n: ops.length, sum: sum };
@@ -477,7 +479,7 @@
                     ['Số tiền', function (x) { return x.status === 'paid' ? (+x.amount || 0) : 0; }, 'n'], ['Trạng thái', function (x) { return x.status === 'paid' ? 'Đã chuyển' : 'Không trả'; }],
                     ['Ngân hàng', function (x) { return x.bank ? bankOf(x.bank) : ''; }], ['Số tài khoản', function (x) { return x.bank ? x.bank.accNo : ''; }, 't'], ['Chủ tài khoản', function (x) { return x.bank ? x.bank.accName : ''; }],
                     ['Cách chuyển', function (x) { return x.status === 'paid' ? (M[x.method] || x.method || '') : ''; }], ['Nội dung CK', function (x) { return x.ref || ''; }], ['Người thực hiện', function (x) { return x.by || ''; }],
-                    ['Mã lô', function (x) { return x.batch || ''; }, 't'], ['Ghi chú', function (x) { return x.note || ''; }]],
+                    ['Mã giải', function (x) { return codeOf(x.__id); }, 't'], ['Mã tham chiếu', function (x) { return x.txn || ''; }, 't'], ['Mã lô', function (x) { return x.batch || ''; }, 't'], ['Ghi chú', function (x) { return x.note || ''; }]],
                 kpi: function (r) {
                     var pd = paid(r), s = pd.reduce(function (a, x) { return a + (+x.amount || 0); }, 0), us = {}; pd.forEach(function (x) { us[x.user] = 1; });
                     return [['Đã chuyển', fmt(s) + 'đ', pd.length + ' giải · ' + Object.keys(us).length + ' người'], ['Không trả', fmt(r.length - pd.length), 'giải bị từ chối']];
