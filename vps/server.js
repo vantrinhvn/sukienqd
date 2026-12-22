@@ -18,7 +18,7 @@ const { DatabaseSync } = require('node:sqlite');
 const PORT = +process.env.PORT || 8787;
 const DATA = process.env.DATA || path.join(__dirname, 'data');
 const BK = path.join(DATA, 'backup');
-const VER = 'qd-vps-40';
+const VER = 'qd-vps-41';
 const SRC_URL = 'https://raw.githubusercontent.com/vantrinhvn/sukienqd/main/vps/server.js';
 fs.mkdirSync(BK, { recursive: true });
 
@@ -3035,7 +3035,6 @@ function payBank(u) {   // tài khoản nhận hợp lệ, hoặc báo lý do kh
   const x = getDoc('bank_info/' + u), b = x && x.d; if (!b || !b.accNo) throw err('failed-precondition', 'Chưa khai số tài khoản');
   if (!/^\d{6}$/.test(String(b.bin || '')) || !/^[0-9A-Z]{6,19}$/.test(String(b.accNo))) throw err('failed-precondition', 'Số tài khoản / ngân hàng không hợp lệ');
   if (b.allowEdit === true) throw err('failed-precondition', 'Đang cho sửa số tài khoản');
-  if ((b.history || []).length > 1 && Date.now() - (+b.changedAt || 0) < 864e5) throw err('failed-precondition', 'Vừa đổi số tài khoản trong 24 giờ');
   for (const [id, y] of COLS.get('bank_info') || new Map()) if (id !== u && y.d && String(y.d.accNo || '').toUpperCase() === String(b.accNo).toUpperCase() && String(y.d.bin) === String(b.bin)) throw err('failed-precondition', 'Trùng số tài khoản với @' + (y.d.user || id));
   return { bin: String(b.bin), bank: String(b.bank || ''), accNo: String(b.accNo), accName: String(b.accName || '') };
 }
@@ -3156,7 +3155,7 @@ async function payTick() {   // tra lệnh đang xử lý / chưa rõ kết qu�
 }
 setInterval(payTick, PAY_TICK);
 /* ---- TỰ CHUYỂN KHI TRÚNG THƯỞNG: đủ thời gian chờ (mặc định 1 phút) -> hệ thống tự tạo lệnh, không cần Admin bấm ----
-   Chỉ giải trúng SAU lúc bật. Giữ mọi kiểm tra như chuyển tay (trùng / vừa đổi số tài khoản, khóa, hạn mức lệnh, hạn mức ngày) + hạn mức mỗi người mỗi ngày + ví đủ tiền.
+   Chỉ giải trúng SAU lúc bật. Giữ mọi kiểm tra như chuyển tay (trùng số tài khoản, đang cho sửa số, tài khoản bị khóa, hạn mức lệnh, hạn mức ngày) + hạn mức mỗi người mỗi ngày + ví đủ tiền.
    Lệnh lỗi: KHÔNG tự gửi lại, chờ Admin. 3 lệnh hỏng liền nhau -> tự tắt và báo. */
 const PAY_AUTO_MS = +process.env.QD_PAYOS_AUTO || 10000, PAY_MIN = +process.env.QD_PAYOS_MIN || 60000;
 let payAutoBusy = false, PAYWAIT = [];   // giải đang chờ tự chuyển kèm lý do (hiện ở trang Admin)
