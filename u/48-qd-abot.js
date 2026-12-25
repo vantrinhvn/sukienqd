@@ -25,7 +25,7 @@
         css.textContent = [
             '.qd-abot-card .avatar-circle.qd-abot-av{background:linear-gradient(135deg,#f59e0b,#b45309);color:#fff;font-size:20px}',
             '.qd-abot-tag{display:inline-flex;align-items:center;height:16px;padding:0 5px;margin-left:6px;border-radius:4px;font-size:9.5px;font-weight:900;letter-spacing:.5px;color:#6a0008;background:#ffd54a;vertical-align:middle}',
-            '#chat-active-ui.qd-in-abot #qc-btn-a,#chat-active-ui.qd-in-abot #qc-btn-v,#chat-active-ui.qd-in-abot #chat-vid-btn,#chat-active-ui.qd-in-abot #qd-at-btn,',
+            '#chat-active-ui.qd-in-abot #qc-btn-a,#chat-active-ui.qd-in-abot #qc-btn-v,#chat-active-ui.qd-in-abot #chat-vid-btn,',
             '#chat-active-ui.qd-in-abot [onclick="window.Chat.openNicknameEditor()"],#chat-active-ui.qd-in-abot .chat-input-wrapper button[onclick*="chat-img-upload"]{display:none!important}',
             '#qd-abot-chips{display:none;gap:8px;padding:8px 12px 2px;overflow-x:auto;scrollbar-width:none;flex-shrink:0;-webkit-overflow-scrolling:touch}',
             '#qd-abot-chips::-webkit-scrollbar{display:none}',
@@ -72,7 +72,7 @@
                 var b = e.target.closest('button'); if (!b) return;
                 if (b.getAttribute('data-cmd')) return ask(b.getAttribute('data-cmd'));
                 var x = CHIPS[+b.getAttribute('data-i')]; if (!x) return;
-                if (!x[1]) { var el = $('inp-chat-msg'); if (el) { el.value = 'tra @'; el.focus(); try { el.setSelectionRange(5, 5); } catch (er) {} } return; }
+                if (!x[1]) { var el = $('inp-chat-msg'); if (el) { el.value = 'tra @'; el.focus(); try { el.setSelectionRange(5, 5); } catch (er) {} el.dispatchEvent(new Event('input', { bubbles: true })); } return; }
                 ask(x[1]);
             });
             foot.parentNode.insertBefore(c, foot);
@@ -84,7 +84,7 @@
             ui.classList.toggle('qd-in-abot', on);
             if (on) chipsEl();
             var el = $('inp-chat-msg');
-            if (el && on) el.placeholder = window.innerWidth < 480 ? 'Hỏi bot… vd: chưa điểm danh' : 'Hỏi Bot Quản Lý… vd: chưa điểm danh, online, tra @tên';
+            if (el && on) el.placeholder = window.innerWidth < 480 ? 'Gõ @ để xem gợi ý…' : 'Hỏi Bot Quản Lý… gõ @ để chọn lệnh hoặc tên thành viên';
             pin();
         }
         function header() {
@@ -93,6 +93,91 @@
             var avt = $('active-avt'); if (avt) { avt.innerHTML = '<i class="fa-solid fa-robot"></i>'; avt.style.background = 'linear-gradient(135deg,#f59e0b,#b45309)'; avt.style.color = '#fff'; }
             var st = $('active-status');
             if (st) { ['data-qd-t', 'data-qd-o', 'data-qd-fmt', 'data-qd-on', 'data-qd-off'].forEach(function (a) { st.removeAttribute(a); }); st.textContent = 'Trợ lý tra cứu · 🔐 chỉ mình bạn thấy'; st.className = 'text-xs font-bold text-info'; }
+        }
+
+        /* ---------- Gợi ý lệnh + tên khi soạn câu hỏi (hộp gợi ý vẽ ở u/29-qd-mention.js) ----------
+           - Khung Bot: gõ "@" = lệnh theo vai trò + tên thành viên. Kênh Chung / chat riêng: gõ "@bot " = các lệnh.
+           - Lệnh cần tên (khóa, duyệt id, tra...): gõ xong lệnh là hiện tên, lọc đúng việc (mở khóa -> người đang bị khóa; duyệt -> đơn đang chờ).
+           - Lệnh chỉ xem: chọn là hỏi luôn. Lệnh thao tác: chỉ điền vào ô, người dùng tự bấm gửi.
+           [biểu tượng, chữ điền vào, tên cần thêm, mô tả, ai dùng: ''=cả hai 'm'=Quản lý + Admin 'a'=chỉ Admin, nguồn tên, cách gõ khác (không dấu)] */
+        var CMDS = [
+            ['🔎', 'tra', '<tên>', 'Xem nhanh 1 thành viên', '', 'all', 'tra cuu|tim|xem|ho so|thong tin'],
+            ['📊', 'báo cáo', '', 'Tổng quan hôm nay', ''], ['📥', 'việc cần duyệt', '', 'Các đơn đang chờ xử lý', ''],
+            ['⚠️', 'chưa điểm danh', '', 'Ai chưa điểm danh hôm nay', ''], ['✅', 'điểm danh', '', 'Ai đã điểm danh', ''], ['😴', 'chưa vào', '', 'Ai chưa vào app hôm nay', ''],
+            ['🟢', 'online', '', 'Ai đang online', ''], ['📅', '7 ngày', '', 'Điểm danh 7 ngày qua', ''], ['🔒', 'bị khóa', '', 'Tài khoản đang bị khóa', ''],
+            ['🆔', 'chưa khai id', '', 'Ai chưa khai ID game', ''], ['🏦', 'chưa khai ngân hàng', '', 'Ai chưa khai tài khoản ngân hàng', ''], ['🏆', 'top điểm', '', '10 người nhiều điểm nhất', ''],
+            ['📝', 'duyệt đăng ký', '<tên>', 'Duyệt và tạo tài khoản mới', 'm', 'reg', 'duyet dk|duyet dang ki'], ['🗑️', 'từ chối đăng ký', '<tên>', 'Xóa đơn đăng ký, bot sẽ hỏi lại', 'm', 'reg', 'tu choi dk|xoa dang ky|huy dang ky'],
+            ['✅', 'duyệt id', '<tên>', 'Xác thực ID game', 'm', 'id', 'xac thuc id'], ['↩️', 'trả id', '<tên>', 'Trả đơn vì chưa vào quân đoàn, bot sẽ hỏi lại', 'm', 'id', 'tra lai id|tu choi id'],
+            ['🔓', 'mở khóa', '<tên>', 'Mở khóa tài khoản', 'm', 'locked', 'mo khoa tai khoan|mo khoa tk'], ['🔒', 'khóa', '<tên>', 'Khóa tài khoản, làm ngay khi gửi', 'a', 'open', 'tam khoa|khoa tai khoan|khoa tk'],
+            ['💵', 'đã chuyển', '<tên>', 'Ghi nhận đã chuyển tiền đổi điểm', 'a', 'cash', 'da chuyen tien|da ck|da chuyen khoan'], ['🚫', 'không trả', '<tên>', 'Từ chối đổi tiền, hoàn điểm, bot sẽ hỏi lại', 'a', 'cash', 'khong tra tien|tu choi rut'],
+            ['🎁', 'đã trao quà', '<tên>', 'Đánh dấu đã trao quà', 'a', 'shop', 'da trao|da giao|da giao qua'], ['🚫', 'từ chối quà', '<tên>', 'Từ chối đơn quà, hoàn điểm, bot sẽ hỏi lại', 'a', 'shop', 'huy qua|tu choi don qua'],
+            ['📢', 'thông báo', '<nội dung>', 'Đăng vào Kênh Chung, thêm @All để nhắc mọi người', 'a'], ['📋', 'gửi báo cáo', '', 'Gửi báo cáo ngay vào Kênh Chung', 'a!'],
+            ['⏰', 'giờ báo cáo', '<giờ>', 'VD: giờ báo cáo 20:00, 21:30', 'a'], ['▶️', 'bật báo cáo', '', 'Bật Bot Báo Cáo', 'a!'], ['⏸️', 'tắt báo cáo', '', 'Tắt Bot Báo Cáo', 'a!']
+        ];
+        function fold(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase(); }
+        function role() { return ((S().accInfo || {})[me()] || {}).role; }
+        function myCmds() { var r = role(); return CMDS.filter(function (c) { return !c[4] || r === 'admin' || (c[4] === 'm' && r === 'manager'); }); }
+        // Đơn đang chờ: tải khi cần, giữ 15 giây
+        var money = function (n) { return Number(n || 0).toLocaleString('vi-VN') + 'đ'; };
+        var SRC = {
+            reg: { col: 'pending_users', pick: function (x) { return x.status === 'pending' && x.username ? { u: x.username, name: x.fullName || '', sub: 'đang chờ duyệt đăng ký' } : null; } },
+            id: { col: 'users', pick: function (x) { return x.submitter && (!x.status || x.status === 'pending') ? { u: x.submitter, name: x.name || '', sub: 'ID ' + (x.gameId || '?') } : null; } },
+            cash: { col: 'point_cashout', where: ['status', '==', 'pending'], pick: function (x) { return x.user && !x.refunded ? { u: x.user, name: '', sub: 'chờ chuyển ' + money(x.amount) } : null; } },
+            shop: { col: 'shop_orders', where: ['status', '==', 'pending'], pick: function (x) { return x.user ? { u: x.user, name: '', sub: 'chờ trao: ' + (x.itemName || x.itemId || 'quà') } : null; } }
+        };
+        function pending(k) {   // danh sách tên đang chờ | null = đang tải
+            var s = SRC[k], now = Date.now();
+            if (!s.busy && now - (s.at || 0) > 15000) {
+                s.busy = true; var q = firebase.firestore().collection(s.col); if (s.where) q = q.where(s.where[0], s.where[1], s.where[2]);
+                var done = function (l) { s.busy = false; s.at = Date.now(); s.list = l; if (window.QDMention && QDMention.refresh) QDMention.refresh(); };
+                q.get().then(function (snap) {
+                    var by = {}, out = [];
+                    snap.docs.forEach(function (d) { var r = s.pick(d.data() || {}); if (!r) return; if (by[r.u]) { by[r.u].n++; return; } r.n = 1; by[r.u] = r; out.push(r); });
+                    out.forEach(function (r) { if (r.n > 1) r.sub = r.n + ' đơn đang chờ'; }); done(out);
+                }, function () { done([]); });
+            }
+            return s.list || null;
+        }
+        var NONE = { reg: 'Không có đơn đăng ký nào đang chờ', id: 'Không có đơn ID game nào đang chờ', cash: 'Không có đơn đổi tiền nào đang chờ', shop: 'Không có đơn quà nào đang chờ', locked: 'Không có tài khoản nào đang bị khóa' };
+        function names(src, q) {
+            var M = window.QDMention, a = S().accInfo || {}, mgr = role() !== 'admin';
+            if (SRC[src]) { var L = pending(src); return L && M.people(q, L.map(function (x) { return x.u; }), L); }
+            return M.people(q, Object.keys(a).filter(function (u) {
+                if (src === 'locked') return a[u].blocked && !(mgr && (a[u].role === 'admin' || a[u].role === 'manager'));
+                if (src === 'open') return !a[u].blocked && u !== me();
+                return true;
+            }));
+        }
+        function cmdItem(c) { return { cmd: c, icon: c[0], main: c[1] + (c[2] ? ' ' + c[2] : ''), sub: c[3], ask: !c[2] && c[4] !== 'a!' }; }
+        // t = chữ trước con trỏ -> null (không gợi ý) | { title, list, from, q, empty, pick }
+        function suggest(t) {
+            if (!staff()) return null;
+            var p = /^\s*[@\/]bot\s+/i.exec(t), base = p ? p[0].length : 0; if (!p && !inBot()) return null;
+            var rest = t.slice(base), f = fold(rest), cs = myCmds(), m, i, q, L;
+            // 1. Lệnh cần tên: "khóa ", "duyệt id @na"
+            var tok = /(?:^|\s)(\S*)$/.exec(rest)[1], head = fold(rest.slice(0, rest.length - tok.length)).trim().replace(/\s+/g, ' ').replace(/ cho$/, '');
+            if (head) for (i = 0; i < cs.length; i++) {
+                if (!cs[i][5] || [fold(cs[i][1])].concat((cs[i][6] || '').split('|')).indexOf(head) < 0) continue;
+                q = tok.replace(/^@/, ''); L = names(cs[i][5], q);
+                if (tok && tok.charAt(0) !== '@' && !(L && L.length)) break;   // "trả id", "khóa tài khoản": đang gõ tiếp tên lệnh
+                return { title: cs[i][0] + ' ' + cs[i][1] + ': chọn tên', list: L || [], from: t.length - tok.length, q: q, pick: true, now: cs[i][1] === 'tra' ? base : -1, empty: !L ? 'Đang tải…' : q ? '' : NONE[cs[i][5]] };
+            }
+            // 2. "@" giữa câu (vd nội dung thông báo)
+            m = rest.charAt(0) !== '@' && /\s@([^\s@]{0,30})$/.exec(rest);
+            if (m) {
+                L = names('all', m[1]); if (!m[1] || 'all'.indexOf(fold(m[1])) === 0) L.unshift({ u: 'all', all: true });
+                return { title: 'Chọn tên', list: L, from: t.length - m[1].length - 1, q: m[1], pick: true, now: -1 };
+            }
+            // 3. "@..." ở đầu: lệnh + tên thành viên; đang gõ chữ thường: lọc lệnh theo chữ
+            var at = rest.charAt(0) === '@', w = f.replace(/^@/, '').replace(/\s+/g, ' ').trim();
+            if (at ? !/\s/.test(rest) : (p && !w) || w.length >= 2) {
+                L = cs.filter(function (c) { return !w || (' ' + fold(c[1])).indexOf(' ' + w) >= 0; });
+                if (!at && L.some(function (c) { return fold(c[1]) === w && !c[2]; })) return null;   // đã gõ đủ lệnh
+                L = L.map(cmdItem); if (L.length) L[0].head = role() === 'admin' ? 'Lệnh cho Quản trị viên' : 'Lệnh cho Quản lý';
+                if (at) { m = names('all', rest.slice(1)); if (m.length) m[0].head = 'Tra thành viên'; L = L.concat(m); if (!L.length && 'bot'.indexOf(w) === 0) return null; }
+                return L.length || at ? { list: L, from: base, q: at ? rest.slice(1) : w, pick: at, now: base } : null;
+            }
+            return null;
         }
 
         /* ---------- Hỏi bot ---------- */
@@ -117,6 +202,7 @@
             if (!staff()) { toast('Chỉ Quản trị viên / Quản lý dùng được Bot Quản Lý.', 'warning'); return Promise.resolve(false); }
             if (!window.QDdb || !window.QDdb.act) { toast('Chưa kết nối được máy chủ.', 'error'); return Promise.resolve(false); }
             if (!inBot()) open();
+            Object.keys(SRC).forEach(function (k) { SRC[k].at = 0; });   // vừa ra lệnh: lần gợi ý sau tải lại đơn đang chờ
             waiting++; setChips(true); setTimeout(function () { if (waiting) typing(true); }, 150);
             return window.QDdb.act('bot.ask', { q: text.slice(0, 500) }).then(function () { return true; }, function (e) {
                 toast(errText(e), 'error');
@@ -161,5 +247,5 @@
         }
         if (!hook()) { var n = 0, w = setInterval(function () { if (hook() || ++n > 80) clearInterval(w); }, 250); }
 
-        return { BOT: BOT, NAME: NAME, ask: ask, open: open, isCmd: function (t) { return CMD.test(String(t || '')); }, pin: pin };
+        return { BOT: BOT, NAME: NAME, suggest: suggest, active: function () { return inBot() && staff(); }, ask: ask, open: open, isCmd: function (t) { return CMD.test(String(t || '')); }, pin: pin };
     })();
