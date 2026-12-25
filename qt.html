@@ -241,6 +241,18 @@
         .quiz-title { font-size: 18px; font-weight: 900; color: #ffd700; text-shadow: 1px 2px 4px rgba(0,0,0,.6); display: flex; align-items: center; gap: 8px; }
         .quiz-sub { margin: 6px 0 12px; font-size: 13px; color: var(--text-muted); line-height: 1.5; }
         .quiz-sub b { color: #fff; }
+        /* Nút + hộp "Ai trả lời đầu tiên?" */
+        .wf-open { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 46px; margin: 0 0 14px; padding: 8px 16px; border-radius: 14px; cursor: pointer; font: inherit; font-size: 14.5px; font-weight: 800; color: #ffe27a;
+            background: rgba(0, 0, 0, .26); border: 1px solid rgba(255, 215, 0, .5); transition: background-color .16s ease, transform .12s ease; }
+        .wf-open:hover { background: rgba(255, 215, 0, .14); } .wf-open:active { transform: scale(.98); } .wf-open:focus-visible { outline: 2px solid #ffd700; outline-offset: 2px; }
+        .wf-open .n { min-width: 24px; padding: 1px 8px; border-radius: 999px; background: #ffd700; color: #7a0c0c; font-size: 12.5px; text-align: center; } .wf-open .n:empty { display: none; }
+        .wf-sum { margin: 0; font-size: 14px; line-height: 1.55; color: var(--text-muted); } .wf-sum b { color: #ffe27a; }
+        .wf-list { list-style: none; margin: 14px 0 0; padding: 0 4px 0 0; max-height: min(56vh, 460px); overflow-y: auto; overscroll-behavior: contain; }
+        .wf-row { padding: 13px 2px; border-top: 1px solid rgba(255, 215, 0, .2); } .wf-row:first-child { border-top: 0; }
+        .wf-row .q { font-size: 14px; line-height: 1.45; color: var(--text-muted); overflow-wrap: anywhere; }
+        .wf-row .w { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-top: 4px; } .wf-row .w b { min-width: 0; font-size: 16px; font-weight: 800; color: #fff; overflow-wrap: anywhere; } .wf-row .w time { flex: 0 0 auto; font-size: 13px; color: #ffe9b0; font-variant-numeric: tabular-nums; }
+        .wf-row.me .w b { color: #a7f3d0; } .wf-none { padding: 26px 8px; text-align: center; font-size: 14.5px; line-height: 1.6; color: var(--text-muted); }
+        @media (prefers-reduced-motion: reduce) { .wf-open { transition: none; } }
         .quiz-list { display: flex; flex-direction: column; gap: 10px; max-height: 340px; overflow-y: auto; padding-right: 4px; }
         .quiz-meta { margin: -4px 0 12px; font-size: 13px; font-weight: 800; color: #ffe066; display: flex; flex-wrap: wrap; gap: 6px; }
         .quiz-meta:empty { display: none; }
@@ -477,6 +489,7 @@ html.qd-lite .qd-fx { display: none !important; }
         <section class="quiz-panel" id="quiz-panel" aria-live="polite">
             <h2 class="quiz-title"><span aria-hidden="true">🧠</span> Câu hỏi nhận lượt quay</h2>
             <p class="quiz-sub">Trả lời đúng để nhận <b>1 lượt quay</b>. Mỗi câu hỏi chỉ <b>người trả lời đúng sớm nhất</b> được xác thực.</p>
+            <button type="button" class="wf-open" id="wf-open" onclick="Firsts.open()"><span aria-hidden="true">🏆</span> Ai trả lời đầu tiên? <span class="n" id="wf-n"></span></button>
             <div class="quiz-meta" id="quiz-meta"></div>
             <div class="quiz-list" id="quiz-list"><div class="quiz-empty">Đang tải câu hỏi...</div></div>
         </section>
@@ -505,6 +518,16 @@ html.qd-lite .qd-fx { display: none !important; }
             <button class="btn btn-warning w-full" style="padding: 18px; font-size: 16px; border-radius: var(--radius-full);" onclick="Wheel.closeResultModal()">
                 <span id="resultBtn">XÁC NHẬN NHẬN QUÀ</span>
             </button>
+        </div>
+    </div>
+
+    <!-- Người trả lời đúng ĐẦU TIÊN của từng câu hỏi (wheel_questions.claimedBy / claimedAt do máy chủ ghi) -->
+    <div class="modal-overlay" id="modal-firsts" role="dialog" aria-modal="true" aria-labelledby="wf-title">
+        <div class="modal-box" style="padding: 28px 22px 22px; text-align: left;">
+            <button type="button" class="modal-close" onclick="Firsts.close()" aria-label="Đóng"><i class="fa-solid fa-xmark"></i></button>
+            <h2 id="wf-title" style="font-size: 22px; line-height: 1.25; margin: 0 40px 8px 0; font-weight: 800;">🏆 Người trả lời đầu tiên</h2>
+            <p class="wf-sum" id="wf-sum"></p>
+            <ol class="wf-list" id="wf-list"></ol>
         </div>
     </div>
 
@@ -2014,6 +2037,30 @@ const QVis = {
     fmtLeft(ms) { ms = Math.max(0, ms); const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60, p = v => String(v).padStart(2, '0'); return (h ? h + ':' + p(m) : m) + ':' + p(x); }
 };
 
+        /** 6a. AI TRẢ LỜI ĐẦU TIÊN: danh sách câu đã có người trả lời đúng, mới nhất ở trên. Tự cập nhật khi đang mở. */
+        const Firsts = {
+            MAX: 100, sig: '',
+            rows: () => Quiz.list.filter(q => q.claimedBy && q.active !== false).sort((a, b) => (b.claimedAt || 0) - (a.claimedAt || 0)),
+            when(t) {   // 20:15:07 hôm nay · 09:03:11 24/12
+                if (!t) return ''; const d = new Date(t), p = v => String(v).padStart(2, '0'), n = new Date();
+                return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) + (d.toDateString() === n.toDateString() ? ' hôm nay' : ' ' + p(d.getDate()) + '/' + p(d.getMonth() + 1));
+            },
+            paint() {
+                const L = this.rows(), n = document.getElementById('wf-n'), box = document.getElementById('wf-list'); if (!box) return;
+                n.textContent = L.length || '';
+                if (!document.getElementById('modal-firsts').classList.contains('active')) return;
+                const sig = L.map(q => q.id + q.claimedBy + q.claimedAt + q.question).join('|') + State.currentUser; if (sig === this.sig) return; this.sig = sig;
+                const c = {}; L.forEach(q => { c[q.claimedBy] = (c[q.claimedBy] || 0) + 1; });
+                const max = Math.max(0, ...Object.values(c)), top = Object.keys(c).filter(u => c[u] === max);
+                document.getElementById('wf-sum').innerHTML = !L.length ? '' : `<b>${L.length}</b> câu đã có người trả lời đúng.` + (max > 1 ? ` Nhiều nhất: <b>${top.slice(0, 3).map(Quiz.esc).join(', ')}${top.length > 3 ? ' và ' + (top.length - 3) + ' người nữa' : ''}</b> (${max} câu).` : '');
+                box.innerHTML = L.length ? L.slice(0, this.MAX).map(q => { const me = q.claimedBy === State.currentUser; return `<li class="wf-row${me ? ' me' : ''}"><div class="q">${Quiz.esc(q.question)}</div><div class="w"><b>${Quiz.esc(q.claimedBy)}${me ? ' (bạn)' : ''}</b><time>${this.when(q.claimedAt)}</time></div></li>`; }).join('') + (L.length > this.MAX ? `<li class="wf-none">Hiện ${this.MAX} câu gần nhất.</li>` : '')
+                    : '<li class="wf-none">Chưa có ai trả lời đúng câu nào. Bạn thử làm người đầu tiên nhé!</li>';
+            },
+            open() { this.sig = ''; const m = document.getElementById('modal-firsts'); clearTimeout(this.t); m.style.display = 'flex'; void m.offsetWidth; m.classList.add('active'); this.paint(); m.querySelector('.wf-list').scrollTop = 0; m.querySelector('.modal-close').focus({ preventScroll: true }); },
+            close() { const m = document.getElementById('modal-firsts'); m.classList.remove('active'); this.t = setTimeout(() => { m.style.display = 'none'; }, 300); document.getElementById('wf-open').focus({ preventScroll: true }); }
+        };
+        window.Firsts = Firsts;
+
         /** 6b. CÂU HỎI NHẬN LƯỢT QUAY: trả lời đúng -> xác thực (chỉ người sớm nhất) -> nhận 1 lượt quay */
         const Quiz = {
             list: [], drafts: {}, cooldownUntil: 0, pending: {},
@@ -2027,6 +2074,7 @@ const QVis = {
                 document.getElementById('spin-counter-box').classList.toggle('glow', n > 0);
                 document.getElementById('wheel-container-ui').classList.toggle('ready', n > 0);
                 this.render();
+                Firsts.paint();
                 Wheel.refreshLock();
             },
 
@@ -2047,7 +2095,7 @@ const QVis = {
                     let body;
                     if (this.pending[q.id] && !q.claimedBy) body = `<div class="quiz-state checking">⏳ Đáp án đúng! Đang ghi nhận lượt quay cho bạn...</div>`;
                     else if (me) body = `<div class="quiz-state">${q.ticketUsed === true ? '✅ Bạn đã trả lời đúng — lượt quay đã sử dụng' : '🎟️ Bạn đã trả lời đúng! Đang giữ 1 lượt quay — bấm BẮT ĐẦU QUAY'}</div>`;
-                    else if (taken) body = `<div class="quiz-state">🔒 Đã có người xác thực sớm hơn: <b>${this.esc(q.claimedBy)}</b></div>`;
+                    else if (taken) body = `<div class="quiz-state">🔒 Trả lời đúng đầu tiên: <b>${this.esc(q.claimedBy)}</b>${q.claimedAt ? ' lúc ' + Firsts.when(q.claimedAt) : ''}</div>`;
                     else body = `<div class="quiz-form"><input class="quiz-input" type="text" data-qid="${q.id}" maxlength="120" autocomplete="off" placeholder="${closed ? 'Vòng quay đang đóng' : 'Nhập đáp án...'}" value="${this.esc(this.drafts[q.id] || '')}" ${closed ? 'disabled' : ''} onfocus="Quiz.warm('${q.id}')" oninput="Quiz.drafts['${q.id}']=this.value;Quiz.warm('${q.id}')" onkeydown="if(event.key==='Enter')Quiz.submit('${q.id}')"><button class="quiz-btn" data-qbtn="${q.id}" ${closed ? 'disabled' : ''} onclick="Quiz.submit('${q.id}')">Xác thực</button></div>`;
                     return `<div class="quiz-item ${me ? 'mine' : ''} ${taken ? 'taken' : ''}" id="quiz-${q.id}"><div class="quiz-q"><span class="quiz-no">${i + 1}</span>${this.esc(q.question)}</div>${body}</div>`;
                 }).join('') + (vis.open && !vis.list.some(q => !q.claimedBy)
