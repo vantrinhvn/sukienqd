@@ -182,8 +182,15 @@
             return (x.bank ? '<button type="button" class="btn btn-outline" data-k="' + esc(key) + '" onclick="PayoutAdmin.qr(this.dataset.k)"><i class="fa-solid fa-qrcode mr-1"></i> Mã QR</button>' : '')
                 + '<button type="button" class="btn btn-primary" data-k="' + esc(key) + '" onclick="PayoutAdmin.mark(this.dataset.k, this)"><i class="fa-solid fa-check mr-1"></i> Đã chuyển</button>';
         }
+        /* Chỉ vẽ lại danh sách khi nội dung đổi thật (trước đây vẽ lại mỗi lần có người hoạt động -> giật, bấm trượt nút).
+           Vừa bấm gì trong danh sách thì lần sau luôn vẽ lại, để nút trở về đúng trạng thái. */
+        function listEl() {
+            var el = $('po-list'); if (!el) return null;
+            if (!el.__keep) { el.addEventListener('click', function () { el.__h = null; }); el.__keep = { set innerHTML(h) { if (el.__h === h) return; el.innerHTML = h; el.__h = h; } }; }
+            return el.__keep;
+        }
         PA.render = function () {
-            var list = $('po-list'); if (!list) return;
+            var list = listEl(); if (!list) return;
             var gs = groups(); stats(gs);
             var done = Object.keys(PA.pays).length, nWins = gs.reduce(function (a, x) { return a + x.wins.length; }, 0);
             $('po-n-wait').textContent = gs.length ? '(' + (PA.mode === 'split' ? nWins + ' giải' : gs.length) + ')' : ''; $('po-n-done').textContent = done ? '(' + done + ')' : '';
@@ -230,7 +237,7 @@
             }).join('');
         };
         function renderDone(q) {
-            var list = $('po-list');
+            var list = listEl();
             var arr = Object.keys(PA.pays).map(function (k) { var p = PA.pays[k]; p._id = k; return p; })
                 .filter(function (p) { return !q || fold([p.user, p.prize, p.ref, p.bank && p.bank.accNo, p.by, codeOf(p._id), p.txn, p.batch].join(' ')).toLowerCase().indexOf(q) >= 0; })
                 .sort(function (a, b) { return (b.paidAt || 0) - (a.paidAt || 0); });
@@ -249,7 +256,7 @@
             list.innerHTML = h + (arr.length > LIM ? '<div class="po-empty">Hiện ' + LIM + ' / ' + arr.length + ' bản ghi gần nhất — dùng ô tìm kiếm để lọc.</div>' : '');
         }
         function renderBanks(q) {
-            var list = $('po-list'), dups = dupMap(), now = Date.now();
+            var list = listEl(), dups = dupMap(), now = Date.now();
             var arr = Object.keys(PA.banks).map(function (u) { return PA.banks[u]; }).filter(function (b) { return b && b.accNo; })
                 .filter(function (b) { var a = PA.accs[b.user] || {}; return !q || fold([b.user, a.fullName, b.accName, b.accNo, bankOf(b)].join(' ')).toLowerCase().indexOf(q) >= 0; })
                 .sort(function (a, b) { return (b.allowEdit === true) - (a.allowEdit === true) || (b.updatedAt || 0) - (a.updatedAt || 0); });

@@ -23,7 +23,7 @@
     <link rel="preconnect" href="https://103-77-243-172.sslip.io" crossorigin>
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <meta name="theme-color" content="#fff6e6">
+    <meta name="theme-color" content="#14103a">
     <meta name="description" content="Mời bạn vào cổng sự kiện Tết của Quân Đoàn: rút lì xì may mắn, vòng quay nhân phẩm, quay số trực tiếp, ném còn. Đăng nhập mỗi ngày nhận +10 điểm lì xì!">
     <script>try{var _tc=localStorage.getItem("qd_tet_color");if(_tc==="dao"||_tc==="chung")document.documentElement.setAttribute("data-tet-color",_tc);}catch(e){}</script>
     <title>Team T"L"Headshot - Sự Kiện Tết Đinh Mùi 2027</title>
@@ -50,7 +50,7 @@
     <link rel="preload" href="vendor/fa/webfonts/fa-solid-900.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="vendor/fa/css/all.min.css">
     <link rel="stylesheet" href="vendor/fonts.css">
-    <link rel="stylesheet" href="qd-ui.css?v=184ab5a2">
+    <link rel="stylesheet" href="qd-ui.css?v=5f2dc88e">
 
     <style>
         /* ================================================================
@@ -548,8 +548,84 @@ html.qd-lite .qd-fx { display: none !important; }
 })();
     </script>
 
+    <style id="idx-dem-css">
+        /* ===== ĐÊM GIAO THỪA: tranh nền đêm 30 (media/nen-giao-thua-*.jpg), chữ vàng kim trên trời đêm.
+           Muốn về giao diện sáng cũ: bỏ data-dem ở thẻ body. Hộp đăng ký và thông báo giữ nền giấy cho dễ đọc. ===== */
+        body[data-dem] { background: #14103a; --gold-ink: #ffdf8f; --cream: #fff3dc; --soft: #e6cfd2; --hair: rgba(255, 214, 128, .26); }
+        body[data-dem]::before { content: ''; position: fixed; inset: 0; z-index: -2; pointer-events: none; transform: translateZ(0);
+            background: linear-gradient(180deg, rgba(8, 8, 32, .34), rgba(8, 8, 32, 0) 30%), #14103a url('media/nen-giao-thua-ngang.jpg') center bottom / cover no-repeat; }
+        @media (orientation: portrait) { body[data-dem]::before { background-image: linear-gradient(180deg, rgba(8, 8, 32, .34), rgba(8, 8, 32, 0) 30%), url('media/nen-giao-thua-doc.jpg'); } }
+        [data-dem] .topbar, html.qd-lite [data-dem] .topbar { background: rgba(14, 10, 38, .72); box-shadow: 0 1px 0 var(--hair); }
+        html.qd-lite [data-dem] .topbar { background: rgba(14, 10, 38, .95); }
+        [data-dem] .topbar::after { display: none; }
+        [data-dem] .page .brand-name, [data-dem] .topbar .brand-name { color: var(--cream); } [data-dem] .brand-sub { color: var(--gold-ink); }
+        [data-dem] .brand-logo { box-shadow: 0 4px 12px rgba(0, 0, 0, .35); }
+        [data-dem] .topbar .btn-outline { color: var(--cream); background: rgba(255, 255, 255, .08); border-color: var(--hair); box-shadow: none; }
+        [data-dem] .btn { transition: transform .16s ease, background-color .16s ease, filter .16s ease; }
+        [data-dem] .btn-white { border-color: rgba(255, 236, 200, .6); background: rgba(20, 12, 44, .5); }
+        [data-dem] .btn-white:hover { background: rgba(60, 30, 72, .7); }
+
+        /* Màn hình đầu: tên lễ + đồng hồ + nút, vừa trong 1 màn hình */
+        [data-dem] .hero { min-height: calc(100svh - var(--header-h)); grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); padding: 28px 0 84px; }
+        @media (min-width: 861px) { [data-dem] .hero .cta { flex-wrap: nowrap; margin-top: 22px; } [data-dem] .hero .cta .btn { padding: 0 20px; } }
+        [data-dem] .hero-copy { position: relative; max-width: 620px; }
+        [data-dem] .hero-copy::before { content: ''; position: absolute; z-index: -1; inset: -60px -90px -70px -50vw; pointer-events: none; background: linear-gradient(90deg, rgba(12, 8, 34, .84) 0 62%, rgba(12, 8, 34, 0)); -webkit-mask: linear-gradient(180deg, transparent, #000 90px calc(100% - 90px), transparent); mask: linear-gradient(180deg, transparent, #000 90px calc(100% - 90px), transparent); }
+        [data-dem] .live { color: var(--cream); background: rgba(14, 10, 38, .58); border-color: var(--hair); box-shadow: none; }
+        [data-dem] .title { color: #ffe09a; font-size: clamp(54px, 6.6vw, 96px); line-height: 1; text-shadow: 0 2px 0 #a8341f, 0 0 44px rgba(255, 140, 60, .5), 0 10px 26px rgba(8, 6, 30, .6); }
+        [data-dem] .title span:nth-child(2) { color: #ffe09a; padding-left: .7em; }
+        .cdown { margin-top: 26px; animation: rise .8s .5s cubic-bezier(.2, .8, .2, 1) both; }
+        .cdown h2 { font-weight: 700; font-size: 16px; line-height: 1.4; color: var(--cream); text-shadow: 0 1px 6px rgba(8, 6, 30, .8); }
+        .cdown .clock { justify-content: flex-start; gap: 0; margin-top: 10px; width: max-content; max-width: 100%; border-radius: 20px; background: rgba(14, 9, 36, .66); border: 1px solid var(--hair); }
+        .cdown .unit { gap: 2px; padding: 14px 10px 12px; min-width: 104px; } .cdown .unit + .colon + .unit { border-left: 1px solid var(--hair); }
+        .cdown .colon { display: none; }
+        .cdown .plate { min-width: 0; height: auto; padding: 0; border-radius: 0; background: none; box-shadow: none; } .cdown .plate::before, .cdown .plate::after { display: none; }
+        .cdown .num { font-size: 50px; line-height: 1.08; color: #ffd873; text-shadow: none; }
+        .cdown .unit-lbl { font-size: 14px; color: var(--soft); }
+        .cdown .board-date { margin-top: 10px; color: var(--cream); text-shadow: 0 1px 6px rgba(8, 6, 30, .9); } .cdown .board-date b { color: #ffe3a0; }
+        .cdown .newyear { padding: 14px 22px; color: #ffe09a; text-shadow: none; }
+        [data-dem] .lead { color: var(--cream); text-shadow: 0 1px 6px rgba(8, 6, 30, .85); } [data-dem] .hero .lead b { color: #ffe3a0; }
+        [data-dem] .stage { box-shadow: 0 30px 60px -24px rgba(5, 3, 20, .85), 0 0 60px -10px rgba(255, 140, 60, .35); }
+        [data-dem] .hero-media .branch { display: none; }
+
+        /* Phần dưới: tấm nền tối trôi trên tranh */
+        .sheet { position: relative; background: linear-gradient(180deg, rgba(15, 10, 38, .8), rgba(15, 10, 38, .88) 420px); }
+        [data-dem] .wishes { margin: 0; color: var(--gold-ink); background: rgba(150, 20, 34, .62); border-block: 1px solid var(--hair); box-shadow: none; }
+        [data-dem] .wishes-track span::after { color: #ff9d8a; }
+        [data-dem] .eyebrow { color: #ffb45e; } [data-dem] .sheet h2, [data-dem] .sheet h3 { color: var(--cream); } [data-dem] .block-head p, [data-dem] .gift p, [data-dem] .step p { color: var(--soft); }
+        [data-dem] .gifts { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+        [data-dem] .gift { flex-direction: column; gap: 14px; background: rgba(255, 236, 214, .06); border-color: rgba(255, 214, 128, .16); box-shadow: none; }
+        [data-dem] .gift:hover { transform: translateY(-3px); border-color: var(--hair); background: rgba(255, 236, 214, .1); box-shadow: none; }
+        [data-dem] .gift:nth-child(-n+2) { grid-column: span 2; flex-direction: row; align-items: center; gap: 22px; padding: 30px 28px; background: linear-gradient(125deg, var(--red) 0%, var(--red-deep) 70%); border-color: rgba(255, 220, 130, .5); }
+        [data-dem] .gift:nth-child(-n+2) .gift-ico { width: 76px; height: 76px; font-size: 32px; border-radius: 22px; color: var(--red-deep); background: linear-gradient(160deg, #fff1b8, var(--gold)); box-shadow: none; }
+        [data-dem] .gift:nth-child(-n+2) h3 { font-size: 23px; color: #ffe9b8; } [data-dem] .gift:nth-child(-n+2) p { color: #ffe6e0; font-size: 15.5px; }
+        [data-dem] .gift:nth-child(n+3) .gift-ico { width: 46px; height: 46px; font-size: 19px; border-radius: 14px; color: #ffd873; background: rgba(255, 200, 110, .13); box-shadow: none; }
+        [data-dem] .step { background: none; border: 0; border-top: 2px solid var(--hair); border-radius: 0; padding: 26px 8px 8px 0; }
+        [data-dem] .step-no { box-shadow: none; width: 48px; height: 48px; font-size: 21px; }
+        [data-dem] .join { box-shadow: inset 0 0 0 1px rgba(255, 220, 130, .5); }
+        [data-dem] .foot { background: rgba(8, 6, 24, .7); border-top: 1px solid var(--hair); } [data-dem] .foot small { color: var(--soft); } [data-dem] .foot nav, [data-dem] .foot nav a:hover, [data-dem] .foot nav button:hover { color: var(--gold-ink); }
+        [data-dem] .foot nav a, [data-dem] .foot nav button { min-height: 44px; display: inline-flex; align-items: center; }
+        body[data-dem] .appdl .appdl-card { background: rgba(255, 236, 214, .07); border: 1px solid var(--hair); box-shadow: none; } body[data-dem] .appdl :is(.appdl-meta, .appdl-feat li, .appdl-ios, .appdl-how li) { color: var(--soft); } body[data-dem] .appdl :is(.appdl-feat i, b) { color: #ffd873; }
+        body[data-dem] .appdl .btn-outline { color: var(--cream); background: rgba(255, 255, 255, .06); border-color: rgba(255, 236, 200, .5); box-shadow: none; }
+
+        @media (max-width: 1020px) { [data-dem] .gifts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        @media (max-width: 860px) {
+            [data-dem] .hero { grid-template-columns: 1fr; gap: 44px; min-height: 0; padding: 26px 0 56px; align-content: start; }
+            [data-dem] .hero-copy::before { inset: -10px calc(var(--gutter) * -1) -24px; background: rgba(12, 8, 34, .62); -webkit-mask: linear-gradient(180deg, transparent, #000 45% calc(100% - 40px), transparent); mask: linear-gradient(180deg, transparent, #000 45% calc(100% - 40px), transparent); }
+            [data-dem] .hero-media { order: 0; } [data-dem] .title span:nth-child(2) { padding-left: 0; } .cdown .clock { margin-left: auto; margin-right: auto; }
+            [data-dem] .step { display: grid; padding: 20px 0 4px; }
+        }
+        @media (max-width: 600px) {
+            [data-dem] .title { font-size: clamp(52px, 16.5vw, 72px); margin-top: 14px; }
+            [data-dem] .brand { gap: 9px; } [data-dem] .topbar .brand-name { font-size: 15.5px; } [data-dem] .topbar .brand-sub { font-size: 12px; } [data-dem] .topbar .btn-sm { padding: 0 13px; min-height: 44px; gap: 7px; }
+            .cdown { margin-top: 18px; } .cdown .clock { width: 100%; } .cdown .unit { flex: 1 1 0; min-width: 0; padding: 12px 4px 10px; } .cdown .num { font-size: clamp(32px, 10vw, 42px); } .cdown .board-date { font-size: 14.5px; }
+            [data-dem] .hero .cta { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; } [data-dem] .hero .cta .btn { padding: 0 10px; } [data-dem] .hero .appdl-jump { grid-column: 1 / -1; }
+            [data-dem] .gifts { grid-template-columns: 1fr; gap: 12px; } [data-dem] .gift:nth-child(-n+2) { grid-column: auto; padding: 22px 18px; gap: 16px; } [data-dem] .gift:nth-child(-n+2) .gift-ico { width: 60px; height: 60px; font-size: 26px; border-radius: 18px; } [data-dem] .gift:nth-child(-n+2) h3 { font-size: 20px; }
+            [data-dem] .gift:nth-child(n+3) { flex-direction: row; padding: 16px; }
+        }
+        @media (prefers-reduced-motion: reduce) { .cdown { animation: none; } [data-dem] .btn, [data-dem] .gift { transition: none; } }
+    </style>
 </head>
-<body>
+<body data-dem>
     <div id="toast-container" aria-live="polite"></div>
 
     <!-- Hình vẽ dùng chung: đèn lồng, hoa mai, hoa đào -->
@@ -617,12 +693,24 @@ html.qd-lite .qd-fx { display: none !important; }
                 <div class="hero-copy">
                     <span class="live"><span class="live-dot" aria-hidden="true"></span> Cổng sự kiện Tết đã mở</span>
                     <h1 class="title" id="hero-title"><span>Chúc Mừng</span><span>Năm Mới</span></h1>
-                    <p class="year"><span class="seal" aria-hidden="true">Tết</span> Xuân Đinh Mùi 2027</p>
+                    <section class="cdown" aria-labelledby="board-title">
+                        <h2 id="board-title">Còn lại đến Giao thừa</h2>
+                    <div class="clock" id="tet-timer" role="timer" aria-live="off">
+                        <div class="unit"><div class="plate"><span class="num" id="t-day">00</span></div><span class="unit-lbl">ngày</span></div>
+                        <span class="colon" aria-hidden="true">:</span>
+                        <div class="unit"><div class="plate"><span class="num" id="t-hr">00</span></div><span class="unit-lbl">giờ</span></div>
+                        <span class="colon" aria-hidden="true">:</span>
+                        <div class="unit"><div class="plate"><span class="num" id="t-min">00</span></div><span class="unit-lbl">phút</span></div>
+                        <span class="colon" aria-hidden="true">:</span>
+                        <div class="unit"><div class="plate"><span class="num" id="t-sec">00</span></div><span class="unit-lbl">giây</span></div>
+                    </div>
+                        <p class="board-date">Mùng 1 Tết Đinh Mùi: <b>thứ Bảy, 06/02/2027</b></p>
+                    </section>
                     <p class="lead">Đăng nhập mỗi ngày để <b>mở lì xì may mắn</b>, thử vận ở <b>vòng quay nhân phẩm</b> và cùng cả team xem <b>quay số trực tiếp</b> đón năm mới.</p>
                     <div class="cta">
-                        <a href="user.html" class="btn btn-red"><i class="fa-solid fa-right-to-bracket"></i> Đăng nhập</a>
-                        <button type="button" class="btn btn-outline" onclick="openRegisterModal(this)"><i class="fa-solid fa-user-plus"></i> Đăng ký tài khoản</button>
-                        <a href="#tai-app" class="btn btn-outline appdl-jump" hidden><i class="fa-brands fa-android"></i> Tải app Android</a>
+                        <a href="user.html" class="btn btn-gold"><i class="fa-solid fa-right-to-bracket"></i> Đăng nhập</a>
+                        <button type="button" class="btn btn-white" onclick="openRegisterModal(this)"><i class="fa-solid fa-user-plus"></i> Đăng ký</button>
+                        <a href="#tai-app" class="btn btn-white appdl-jump" hidden><i class="fa-brands fa-android"></i> Tải app Android</a>
                     </div>
                 </div>
                 <div class="hero-media">
@@ -643,6 +731,7 @@ html.qd-lite .qd-fx { display: none !important; }
             </section>
         </div>
 
+        <div class="sheet">
         <!-- DẢI LỜI CHÚC -->
         <div class="wishes" aria-hidden="true">
             <div class="wishes-track">
@@ -652,26 +741,6 @@ html.qd-lite .qd-fx { display: none !important; }
         </div>
 
         <div class="wrap">
-            <!-- ĐẾM NGƯỢC -->
-            <section class="countdown" aria-labelledby="board-title">
-                <div class="board">
-                    <div>
-                        <span class="board-kicker"><i class="fa-solid fa-hourglass-half"></i> Đếm ngược</span>
-                        <h2 id="board-title">Còn lại đến Giao thừa</h2>
-                        <p class="board-date">Mùng 1 Tết rơi vào <b>thứ Bảy, 06/02/2027</b></p>
-                    </div>
-                    <div class="clock" id="tet-timer" role="timer" aria-live="off">
-                        <div class="unit"><div class="plate"><span class="num" id="t-day">00</span></div><span class="unit-lbl">ngày</span></div>
-                        <span class="colon" aria-hidden="true">:</span>
-                        <div class="unit"><div class="plate"><span class="num" id="t-hr">00</span></div><span class="unit-lbl">giờ</span></div>
-                        <span class="colon" aria-hidden="true">:</span>
-                        <div class="unit"><div class="plate"><span class="num" id="t-min">00</span></div><span class="unit-lbl">phút</span></div>
-                        <span class="colon" aria-hidden="true">:</span>
-                        <div class="unit"><div class="plate"><span class="num" id="t-sec">00</span></div><span class="unit-lbl">giây</span></div>
-                    </div>
-                </div>
-            </section>
-
             <!-- QUÀ TẾT -->
             <section class="block" aria-labelledby="gift-title">
                 <div class="block-head">
@@ -776,6 +845,7 @@ html.qd-lite .qd-fx { display: none !important; }
                 </nav>
             </div>
         </footer>
+        </div>
     </main>
 
     <!-- Modal Đăng Ký -->

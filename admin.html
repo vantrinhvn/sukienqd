@@ -76,11 +76,11 @@
     <link rel="stylesheet" href="vendor/fa/css/all.min.css">
     <link rel="preload" href="vendor/fonts/plus-jakarta-sans.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="vendor/fonts.css">
-    <link rel="stylesheet" href="qd-ui.css?v=184ab5a2">
+    <link rel="stylesheet" href="qd-ui.css?v=5f2dc88e">
 
     <!-- Giao diện + mã của trang Admin nằm trong thư mục a/: admin.css và các file NN-ten.js (NN = thứ tự chạy);
          vài file dùng chung với trang thành viên nằm trong u/. Sửa xong chạy: python3 .github/scripts/stamp.py -->
-    <link rel="stylesheet" href="a/admin.css?v=e7fcc531">
+    <link rel="stylesheet" href="a/admin.css?v=ccaa87bb">
 
     <!-- QD ADMIN LAYOUT 2.1: thanh bên (máy tính) + thanh dưới & menu (điện thoại) -->
 
@@ -2341,6 +2341,40 @@
                         </div>
                     </div>
 
+                    <div class="po-stats mb-6" id="po-stats"></div>
+
+                    <div class="card po-card mb-6">
+                        <div class="po-head">
+                            <div class="po-tabs" role="tablist">
+                                <button type="button" class="po-tab active" data-tab="wait" onclick="PayoutAdmin.setTab('wait')">⏳ Chờ trả <span id="po-n-wait"></span></button>
+                                <button type="button" class="po-tab" data-tab="done" onclick="PayoutAdmin.setTab('done')">✅ Đã xử lý <span id="po-n-done"></span></button>
+                                <button type="button" class="po-tab" data-tab="bank" onclick="PayoutAdmin.setTab('bank')">💳 Số tài khoản <span id="po-n-bank"></span></button>
+                            </div>
+                            <div class="po-tools">
+                                <input type="search" id="po-q" class="form-control" placeholder="Tìm tài khoản / tên / số TK..." oninput="PayoutAdmin.render()">
+                                <select id="po-f" class="form-control" onchange="PayoutAdmin.render()">
+                                    <option value="">Tất cả</option><option value="ready">Đã khai STK</option><option value="nobank">Chưa khai STK</option><option value="warn">Có cảnh báo</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="po-bar" id="po-bar">
+                            <div class="po-mode" id="po-mode" role="group" aria-label="Cách hiển thị">
+                                <button type="button" data-m="split" onclick="PayoutAdmin.setMode('split')">✂️ Tách từng giải</button>
+                                <button type="button" data-m="group" onclick="PayoutAdmin.setMode('group')">👤 Gộp theo người</button>
+                            </div>
+                            <label class="po-all"><input type="checkbox" id="po-all" onchange="PayoutAdmin.selectAll(this.checked)"> Chọn tất cả đủ điều kiện</label>
+                            <span class="po-selinfo" id="po-selinfo"></span>
+                            <div class="po-bar-btns">
+                                <button type="button" class="btn btn-outline" onclick="PayoutAdmin.exportBatch('xls')"><i class="fa-solid fa-file-excel mr-2"></i>File chuyển theo lô (Excel)</button>
+                                <button type="button" class="btn btn-outline" onclick="PayoutAdmin.exportBatch('csv')"><i class="fa-solid fa-file-csv mr-2"></i>CSV</button>
+                                <button type="button" class="btn btn-primary" id="po-mark-sel" onclick="PayoutAdmin.markSelected(this)"><i class="fa-solid fa-circle-check mr-2"></i>Đánh dấu đã chuyển</button>
+                            </div>
+                        </div>
+                        <div id="po-list" class="po-list"><div class="po-empty"><i class="fa-solid fa-spinner fa-spin mr-2"></i> Đang tải dữ liệu...</div></div>
+                    </div>
+                    <details class="po-set mb-6" id="po-set">
+                        <summary><span class="po-cfg-ico" aria-hidden="true"><i class="fa-solid fa-sliders"></i></span><span class="po-set-t"><b>Cài đặt trả thưởng</b><small>Tài khoản nhận thưởng, đổi điểm ra tiền, nội dung chuyển khoản, bot báo</small></span><i class="fa-solid fa-chevron-down po-set-ar" aria-hidden="true"></i></summary>
+                        <div class="po-set-in">
                     <div class="card mb-6 po-cfg">
                         <div class="po-cfg-l">
                             <span class="po-cfg-ico"><i class="fa-solid fa-building-columns"></i></span>
@@ -2451,37 +2485,8 @@
                         </div>
                     </div>
 
-                    <div class="po-stats mb-6" id="po-stats"></div>
-
-                    <div class="card po-card mb-6">
-                        <div class="po-head">
-                            <div class="po-tabs" role="tablist">
-                                <button type="button" class="po-tab active" data-tab="wait" onclick="PayoutAdmin.setTab('wait')">⏳ Chờ trả <span id="po-n-wait"></span></button>
-                                <button type="button" class="po-tab" data-tab="done" onclick="PayoutAdmin.setTab('done')">✅ Đã xử lý <span id="po-n-done"></span></button>
-                                <button type="button" class="po-tab" data-tab="bank" onclick="PayoutAdmin.setTab('bank')">💳 Số tài khoản <span id="po-n-bank"></span></button>
-                            </div>
-                            <div class="po-tools">
-                                <input type="search" id="po-q" class="form-control" placeholder="Tìm tài khoản / tên / số TK..." oninput="PayoutAdmin.render()">
-                                <select id="po-f" class="form-control" onchange="PayoutAdmin.render()">
-                                    <option value="">Tất cả</option><option value="ready">Đã khai STK</option><option value="nobank">Chưa khai STK</option><option value="warn">Có cảnh báo</option>
-                                </select>
-                            </div>
                         </div>
-                        <div class="po-bar" id="po-bar">
-                            <div class="po-mode" id="po-mode" role="group" aria-label="Cách hiển thị">
-                                <button type="button" data-m="split" onclick="PayoutAdmin.setMode('split')">✂️ Tách từng giải</button>
-                                <button type="button" data-m="group" onclick="PayoutAdmin.setMode('group')">👤 Gộp theo người</button>
-                            </div>
-                            <label class="po-all"><input type="checkbox" id="po-all" onchange="PayoutAdmin.selectAll(this.checked)"> Chọn tất cả đủ điều kiện</label>
-                            <span class="po-selinfo" id="po-selinfo"></span>
-                            <div class="po-bar-btns">
-                                <button type="button" class="btn btn-outline" onclick="PayoutAdmin.exportBatch('xls')"><i class="fa-solid fa-file-excel mr-2"></i>File chuyển theo lô (Excel)</button>
-                                <button type="button" class="btn btn-outline" onclick="PayoutAdmin.exportBatch('csv')"><i class="fa-solid fa-file-csv mr-2"></i>CSV</button>
-                                <button type="button" class="btn btn-primary" id="po-mark-sel" onclick="PayoutAdmin.markSelected(this)"><i class="fa-solid fa-circle-check mr-2"></i>Đánh dấu đã chuyển</button>
-                            </div>
-                        </div>
-                        <div id="po-list" class="po-list"><div class="po-empty"><i class="fa-solid fa-spinner fa-spin mr-2"></i> Đang tải dữ liệu...</div></div>
-                    </div>
+                    </details>
                     <p class="text-xs text-muted">Thành viên chỉ khai số tài khoản <b>1 lần</b>, lưu xong tự khóa. Muốn cho đổi: tab 💳 Số tài khoản → <b>Cho sửa lại</b> (thành viên sửa được 1 lần rồi tự khóa lại).
                         Số tiền đọc từ tên giải (VD "20.000 VNĐ", "50K"). Thành viên đổi số tài khoản trong 24 giờ, trùng số tài khoản với người khác, hoặc tài khoản đang bị khóa sẽ có cảnh báo — nên hỏi lại trước khi chuyển. Mỗi thao tác ghi admin_logs (type: payout).</p>
                 </section>
@@ -3756,7 +3761,7 @@
         </div>
     </div>
     <script id="tour-prize-admin-js" src="a/12-tour-prize-admin.js?v=b37a8896"></script>
-    <script id="payout-admin-js" src="a/13-payout-admin.js?v=c4e8afb3"></script>
+    <script id="payout-admin-js" src="a/13-payout-admin.js?v=ae017caa"></script>
     <script id="lucky-reward-admin-js" src="a/14-lucky-reward-admin.js?v=76e2bf60"></script>
     <script id="gift-admin-js" src="a/15-gift-admin.js?v=54bbba98"></script>
     <!-- ===== GIỜ PHÁT MỖI NGÀY CỦA THƯỞNG VẬT PHẨM ĐIỂM DANH (settings/attendance_reward_items.items[k].ds / .de = 'HH:MM', lặp lại mỗi ngày) ===== -->
@@ -3870,6 +3875,6 @@
     <script id="vma-js" src="a/39-vmsg-admin.js?v=638a5412"></script>
     <script id="rga-js" src="a/40-regid-admin.js?v=7a4ff913"></script>
     <!-- ===== CHUYỂN THƯỞNG TỰ ĐỘNG (payOS kênh Chi): máy chủ VPS giữ khóa + gửi lệnh ===== -->
-    <script id="payos-admin-js" src="a/41-payos-admin.js?v=91f454e6"></script>
+    <script id="payos-admin-js" src="a/41-payos-admin.js?v=cc443add"></script>
 </body>
 </html>
