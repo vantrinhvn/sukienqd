@@ -261,6 +261,7 @@
         .quiz-wait b { display: block; margin-top: 6px; font-size: 30px; color: #ffd700; font-variant-numeric: tabular-nums; letter-spacing: 1px; }
         .quiz-empty { padding: 14px; text-align: center; font-size: 14px; color: var(--text-muted); }
         .quiz-item { padding: 12px 14px; border-radius: 14px; background: rgba(0, 0, 0, .22); border: 1px solid rgba(255, 215, 0, .25); }
+        .quiz-code { margin-top: 4px; font-size: 12.5px; color: var(--text-muted); user-select: text; -webkit-user-select: text; } .quiz-code b { color: #ffe98a; letter-spacing: .04em; }
         .quiz-q { font-size: 15px; font-weight: 800; line-height: 1.45; color: #fff; }
         .quiz-q .quiz-no { display: inline-block; min-width: 22px; margin-right: 6px; padding: 1px 7px; border-radius: 999px; background: #ffd700; color: #7a0c0c; font-size: 12px; text-align: center; }
         .quiz-form { display: flex; gap: 8px; margin-top: 10px; }
@@ -1969,7 +1970,9 @@ const QHash = (() => {
     // "Hà Nội!" == "ha noi": bỏ dấu, bỏ ký tự đặc biệt, không phân biệt hoa/thường
     const norm = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/đ/g, 'd').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
     const hash = (qid, answer) => sha256('qd-wheel|' + qid + '|' + norm(answer));
-    return { sha256, norm, hash };
+    // Mã câu hỏi (CHxxxxxx): tính từ mã tài liệu nên câu cũ cũng có, không đổi khi sửa câu. Cùng công thức ở a/04-app-core.js, qt.html, u/11-inventory.js, a/18-qd-report.js
+    const code = function (id) { let h = 2166136261; const k = 'wheel_question_' + id; for (let i = 0; i < k.length; i++) { h ^= k.charCodeAt(i); h = Math.imul(h, 16777619); } h ^= h >>> 13; h = Math.imul(h, 2246822507); h ^= h >>> 16; return 'CH' + (h >>> 0).toString(36).toUpperCase().slice(-6).padStart(6, '0'); };
+    return { sha256, norm, hash, code };
 })();
 
 /* ===== QVis: quyết định câu hỏi nào đang HIỆN cho người dùng (dùng chung admin.html & qt.html) =====
@@ -2053,7 +2056,7 @@ const QVis = {
                 const c = {}; L.forEach(q => { c[q.claimedBy] = (c[q.claimedBy] || 0) + 1; });
                 const max = Math.max(0, ...Object.values(c)), top = Object.keys(c).filter(u => c[u] === max);
                 document.getElementById('wf-sum').innerHTML = !L.length ? '' : `<b>${L.length}</b> câu đã có người trả lời đúng.` + (max > 1 ? ` Nhiều nhất: <b>${top.slice(0, 3).map(Quiz.esc).join(', ')}${top.length > 3 ? ' và ' + (top.length - 3) + ' người nữa' : ''}</b> (${max} câu).` : '');
-                box.innerHTML = L.length ? L.slice(0, this.MAX).map(q => { const me = q.claimedBy === State.currentUser; return `<li class="wf-row${me ? ' me' : ''}"><div class="q">${Quiz.esc(q.question)}</div><div class="w"><b>${Quiz.esc(q.claimedBy)}${me ? ' (bạn)' : ''}</b><time>${this.when(q.claimedAt)}</time></div></li>`; }).join('') + (L.length > this.MAX ? `<li class="wf-none">Hiện ${this.MAX} câu gần nhất.</li>` : '')
+                box.innerHTML = L.length ? L.slice(0, this.MAX).map(q => { const me = q.claimedBy === State.currentUser; return `<li class="wf-row${me ? ' me' : ''}"><div class="q">${Quiz.esc(q.question)}</div><div class="quiz-code">Mã câu hỏi: <b>${QHash.code(q.id)}</b></div><div class="w"><b>${Quiz.esc(q.claimedBy)}${me ? ' (bạn)' : ''}</b><time>${this.when(q.claimedAt)}</time></div></li>`; }).join('') + (L.length > this.MAX ? `<li class="wf-none">Hiện ${this.MAX} câu gần nhất.</li>` : '')
                     : '<li class="wf-none">Chưa có ai trả lời đúng câu nào. Bạn thử làm người đầu tiên nhé!</li>';
             },
             open() { this.sig = ''; const m = document.getElementById('modal-firsts'); clearTimeout(this.t); m.style.display = 'flex'; void m.offsetWidth; m.classList.add('active'); this.paint(); m.querySelector('.wf-list').scrollTop = 0; m.querySelector('.modal-close').focus({ preventScroll: true }); },
@@ -2097,7 +2100,7 @@ const QVis = {
                     else if (me) body = `<div class="quiz-state">${q.ticketUsed === true ? '✅ Bạn đã trả lời đúng — lượt quay đã sử dụng' : '🎟️ Bạn đã trả lời đúng! Đang giữ 1 lượt quay — bấm BẮT ĐẦU QUAY'}</div>`;
                     else if (taken) body = `<div class="quiz-state">🔒 Trả lời đúng đầu tiên: <b>${this.esc(q.claimedBy)}</b>${q.claimedAt ? ' lúc ' + Firsts.when(q.claimedAt) : ''}</div>`;
                     else body = `<div class="quiz-form"><input class="quiz-input" type="text" data-qid="${q.id}" maxlength="120" autocomplete="off" placeholder="${closed ? 'Vòng quay đang đóng' : 'Nhập đáp án...'}" value="${this.esc(this.drafts[q.id] || '')}" ${closed ? 'disabled' : ''} onfocus="Quiz.warm('${q.id}')" oninput="Quiz.drafts['${q.id}']=this.value;Quiz.warm('${q.id}')" onkeydown="if(event.key==='Enter')Quiz.submit('${q.id}')"><button class="quiz-btn" data-qbtn="${q.id}" ${closed ? 'disabled' : ''} onclick="Quiz.submit('${q.id}')">Xác thực</button></div>`;
-                    return `<div class="quiz-item ${me ? 'mine' : ''} ${taken ? 'taken' : ''}" id="quiz-${q.id}"><div class="quiz-q"><span class="quiz-no">${i + 1}</span>${this.esc(q.question)}</div>${body}</div>`;
+                    return `<div class="quiz-item ${me ? 'mine' : ''} ${taken ? 'taken' : ''}" id="quiz-${q.id}"><div class="quiz-q"><span class="quiz-no">${i + 1}</span>${this.esc(q.question)}</div><div class="quiz-code">Mã câu hỏi: <b>${QHash.code(q.id)}</b></div>${body}</div>`;
                 }).join('') + (vis.open && !vis.list.some(q => !q.claimedBy)
                     ? (vis.upcoming ? `<div class="quiz-wait">⏰ Câu hỏi tiếp theo xuất hiện lúc ${QVis.fmtClock(vis.upcoming)}<b id="quiz-cd">${QVis.fmtLeft(vis.upcoming - Date.now())}</b></div>`
                                     : '<div class="quiz-empty">Các câu hỏi hiện có đều đã có người trả lời. Chờ Ban Quản Trị thêm câu mới nhé!</div>') : '');

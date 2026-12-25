@@ -33,7 +33,7 @@
         var SRC = [
             { id: 'wheel', view: 'wheel', name: 'Vòng Quay', icon: 'fa-dharmachakra', color: '#f59e0b', file: 'Vong_Quay', col: 'spin_history',
               load: function () { return grab('spin_history', 'timestamp'); }, time: function (x) { return x.timestamp; }, who: function (x) { return x.userId; },
-              cols: [['Thời gian', function (x) { return fDT(x.timestamp); }], ['Tài khoản', function (x) { return x.userId; }], ['Phần thưởng', function (x) { return x.result; }], ['Lượt còn lại', function (x) { return x.remain != null ? x.remain : ''; }, 'n']],
+              cols: [['Thời gian', function (x) { return fDT(x.timestamp); }], ['Tài khoản', function (x) { return x.userId; }], ['Phần thưởng', function (x) { return x.result; }], ['Mã câu hỏi', function (x) { return x.questionId ? QHash.code(x.questionId) : ''; }], ['Mã giải', function (x) { return isWish(x.result) || !window.PayoutAdmin ? '' : PayoutAdmin.code('spin_history_' + x.__id); }], ['Lượt còn lại', function (x) { return x.remain != null ? x.remain : ''; }, 'n']],
               kpi: function (r) { var m = r.filter(function (x) { return !isWish(x.result); }); return [['Trúng giải tiền', fmt(m.length), r.length ? (m.length / r.length * 100).toFixed(1) + '% số lượt quay' : '']]; },
               brk: ['Theo phần thưởng', function (x) { return x.result || '—'; }], rank: ['Quay nhiều nhất', 'lượt'] },
             { id: 'tranh', view: 'tranhthuong', name: 'Rút Lì Xì', icon: 'fa-envelope', color: '#ef4444', file: 'Rut_Li_Xi', col: 'tranhthuong_history',

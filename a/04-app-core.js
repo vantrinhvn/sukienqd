@@ -922,7 +922,9 @@ const QHash = (() => {
     // "Hà Nội!" == "ha noi": bỏ dấu, bỏ ký tự đặc biệt, không phân biệt hoa/thường
     const norm = (s) => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/đ/g, 'd').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
     const hash = (qid, answer) => sha256('qd-wheel|' + qid + '|' + norm(answer));
-    return { sha256, norm, hash };
+    // Mã câu hỏi (CHxxxxxx): tính từ mã tài liệu nên câu cũ cũng có, không đổi khi sửa câu. Cùng công thức ở a/04-app-core.js, qt.html, u/11-inventory.js, a/18-qd-report.js
+    const code = function (id) { let h = 2166136261; const k = 'wheel_question_' + id; for (let i = 0; i < k.length; i++) { h ^= k.charCodeAt(i); h = Math.imul(h, 16777619); } h ^= h >>> 13; h = Math.imul(h, 2246822507); h ^= h >>> 16; return 'CH' + (h >>> 0).toString(36).toUpperCase().slice(-6).padStart(6, '0'); };
+    return { sha256, norm, hash, code };
 })();
 
 
@@ -1014,6 +1016,9 @@ const QVis = {
                 });
                 return { cats: cats.filter(c => c.items.length), n, bad };
             };
+            // Lượt quay lấy từ câu hỏi nào: mã câu hỏi -> phần thưởng + mã giải
+            let spinOf = {};
+            const winCode = d => !d.__id || d.wish || /chúc|may mắn lần sau/i.test(d.result || '') || !window.PayoutAdmin || !PayoutAdmin.code ? '' : PayoutAdmin.code('spin_history_' + d.__id);
             let limit = 100;   // bảng chỉ vẽ từng phần: kho 1000 câu vẽ hết sẽ giật
             const bankLeft = cat => { const have = new Set(qs.map(q => QHash.norm(q.question))); return WQ_BANK.filter(([q, , c]) => (!cat || c === cat) && !have.has(QHash.norm(q))); };
             const paintBank = () => {
@@ -1051,13 +1056,14 @@ const QVis = {
                 if (!qs.length) { tb.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-8">Chưa có câu hỏi nào. Hãy thêm câu hỏi đầu tiên ở trên.</td></tr>'; return; }
                 paintBank();
                 const kw = QHash.norm(($('wq-find') || {}).value), fl = ($('wq-filter') || {}).value || '';
-                const rows = qs.map((q, i) => [q, i]).filter(([q]) => (!fl || (fl === 'open' ? !q.claimedBy && q.active !== false : fl === 'done' ? !!q.claimedBy : q.active === false)) && (!kw || QHash.norm(q.question + ' ' + (keys[q.id] || []).join(' ') + ' ' + (q.claimedBy || '')).includes(kw)));
+                const cz = v => v.replace(/o/g, '0').replace(/[il]/g, '1'), kz = /^(ch|vq)[a-z0-9]{3,6}$/.test(kw) ? cz(kw) : '';   // gõ mã nhầm chữ O với số 0, chữ I / L với số 1 vẫn ra
+                const rows = qs.map((q, i) => [q, i]).filter(([q]) => (!fl || (fl === 'open' ? !q.claimedBy && q.active !== false : fl === 'done' ? !!q.claimedBy : q.active === false)) && (!kw || QHash.norm(q.question + ' ' + (keys[q.id] || []).join(' ') + ' ' + (q.claimedBy || '') + ' ' + QHash.code(q.id) + (spinOf[q.id] ? ' ' + spinOf[q.id].result + ' ' + spinOf[q.id].code : '')).includes(kw) || (kz && cz((QHash.code(q.id) + ' ' + ((spinOf[q.id] || {}).code || '')).toLowerCase()).includes(kz))));
                 const mb = $('wq-more'); if (mb) { mb.style.display = rows.length > limit ? '' : 'none'; mb.textContent = `Xem thêm (còn ${rows.length - limit} câu)`; }
                 if (!rows.length) { tb.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-8">Không có câu hỏi nào khớp.</td></tr>'; return; }
                 tb.innerHTML = rows.slice(0, limit).map(([q, i]) => {
                     const ans = keys[q.id] ? keys[q.id].join('  |  ') : '';
                     let st;
-                    if (q.claimedBy) st = `<span class="badge badge-danger" style="text-transform:none">✅ ${esc(q.claimedBy)}</span><div class="text-muted text-xs mt-1">${esc(fmtTime(q.claimedAt))} · ${q.ticketUsed ? 'đã quay' : 'chưa quay'}</div>`;
+                    if (q.claimedBy) st = `<span class="badge badge-danger" style="text-transform:none">✅ ${esc(q.claimedBy)}</span><div class="text-muted text-xs mt-1">${esc(fmtTime(q.claimedAt))} · ${q.ticketUsed ? 'đã quay' : 'chưa quay'}</div>` + (spinOf[q.id] ? `<div class="wq-code">Kết quả: <b>${esc(spinOf[q.id].result)}</b>${spinOf[q.id].code ? '<br>Mã giải: <b>' + spinOf[q.id].code + '</b>' : ''}</div>` : '');
                     else if (q.active === false) st = '<span class="badge badge-offline">Đang ẩn</span>';
                     else if (q.showAt && now < q.showAt) st = `<span class="badge badge-warning" style="text-transform:none">⏰ Chờ hiện</span>`;
                     else if (q.hideAt && now >= q.hideAt) st = '<span class="badge badge-offline">Hết giờ</span>';
@@ -1065,7 +1071,7 @@ const QVis = {
                     if (visIds.has(q.id)) st += ' <span class="badge badge-online" style="text-transform:none">👁 Đang hiện</span>';
                     if (q.showAt || q.hideAt) st += `<div class="wq-sched">${q.showAt ? '⏰ Hiện: ' + esc(fmtTime(q.showAt)) : ''}${q.showAt && q.hideAt ? '<br>' : ''}${q.hideAt ? '⛔ Ẩn: ' + esc(fmtTime(q.hideAt)) : ''}</div>`;
                     const id = esc(q.id);
-                    return `<tr><td class="text-center text-muted">${i + 1}</td><td class="wq-q">${esc(q.question)}</td><td class="wq-ans">${ans ? esc(ans) : '<span class="text-muted">—</span>'}</td><td>${st}</td>` +
+                    return `<tr><td class="text-center text-muted">${i + 1}</td><td class="wq-q">${esc(q.question)}<div class="wq-code">Mã: <button type="button" title="Bấm để chép mã" onclick="WheelQ.copyCode('${QHash.code(q.id)}')">${QHash.code(q.id)}</button></div></td><td class="wq-ans">${ans ? esc(ans) : '<span class="text-muted">—</span>'}</td><td>${st}</td>` +
                         `<td><div class="wq-btns"><button class="btn btn-outline" onclick="WheelQ.edit('${id}')"><i class="fa-solid fa-pen"></i> Sửa</button>` +
                         `<button class="btn btn-outline" onclick="WheelQ.toggle('${id}')">${q.active === false ? '<i class="fa-solid fa-eye"></i> Hiện' : '<i class="fa-solid fa-eye-slash"></i> Ẩn'}</button>` +
                         (q.claimedBy ? `<button class="btn btn-outline" onclick="WheelQ.reopen('${id}')"><i class="fa-solid fa-rotate-left"></i> Mở lại</button>` : '') +
@@ -1173,6 +1179,13 @@ const QVis = {
                     } catch (e) { console.error(e); Utils.toast('Không lưu được cài đặt.', 'error'); }
                 },
                 paintBank: () => paintBank(),
+                winCode,
+                onSpins: L => { spinOf = {}; L.forEach(d => { if (d.questionId && !spinOf[d.questionId]) spinOf[d.questionId] = { result: d.result || '', code: winCode(d) }; }); if (started) render(); },
+                copyCode: c => { const ok = () => Utils.toast('Đã chép mã ' + c, 'success'), no = () => Utils.toast('Mã câu hỏi: ' + c, 'info'); try { navigator.clipboard.writeText(c).then(ok, no); } catch (e) { no(); } },
+                lookup: c => {   // từ Lịch Sử Quay: nhảy tới đúng câu hỏi
+                    if (!qs.some(q => QHash.code(q.id) === c)) return Utils.toast('Câu hỏi ' + c + ' đã bị xóa khỏi danh sách.', 'warning');
+                    $('wq-find').value = c; $('wq-filter').value = ''; limit = 100; render(); $('wq-find').scrollIntoView({ behavior: 'smooth', block: 'center' });
+                },
                 importBank: async inp => {
                     const f = inp.files && inp.files[0]; inp.value = ''; if (!f || busy) return;
                     if (f.size > 3e6) return Utils.toast('Tệp quá lớn, hãy chọn đúng tệp kho câu hỏi (.txt).', 'warning');
@@ -1989,15 +2002,17 @@ const QVis = {
                     if(snap.empty) { if(tbodyWheel) tbodyWheel.innerHTML = `<tr><td colspan="4" class="text-center text-muted py-8">Chưa có lịch sử.</td></tr>`; return; }
                     let recordsWheel = [];
                     const thirtyDaysAgo = Date.now() - (30 * 24 * 60 * 60 * 1000);
-                    snap.forEach(doc => { const d = doc.data(); if(d.timestamp >= thirtyDaysAgo) { recordsWheel.push(d); } });
+                    snap.forEach(doc => { const d = doc.data(); if(d.timestamp >= thirtyDaysAgo) { d.__id = doc.id; recordsWheel.push(d); } });
                     recordsWheel.sort((a,b) => b.timestamp - a.timestamp);
                     recordsWheel.forEach(d => {
                         State.wheelHistoryCache.push(d);
                         const timeStr = new Date(d.timestamp).toLocaleString('vi-VN', {hour:'2-digit', minute:'2-digit', day:'2-digit', month:'2-digit'});
                         const remainStr = d.remain !== undefined ? `<span class="badge badge-offline" style="font-size: 13px; color: var(--color-warning); font-weight: bold;">${d.remain}</span>` : `<span class="text-muted text-xs">--</span>`;
                         
-                        if(tbodyWheel) qdRow(tbodyWheel, `<tr><td><b class="text-main">${d.userId}</b></td><td><span class="text-warning font-bold">${d.result}</span></td><td class="text-center">${remainStr}</td><td class="text-right text-muted text-sm">${timeStr}</td></tr>`);
+                        const winCode = WheelQ.winCode(d), codeStr = (d.questionId ? `<div class="wq-code">Câu hỏi: <button type="button" onclick="WheelQ.lookup('${QHash.code(d.questionId)}')">${QHash.code(d.questionId)}</button></div>` : '') + (winCode ? `<div class="wq-code">Mã giải: <b>${winCode}</b></div>` : '');
+                        if(tbodyWheel) qdRow(tbodyWheel, `<tr><td><b class="text-main">${d.userId}</b></td><td><span class="text-warning font-bold">${d.result}</span>${codeStr}</td><td class="text-center">${remainStr}</td><td class="text-right text-muted text-sm">${timeStr}</td></tr>`);
                     });
+                    try { WheelQ.onSpins(recordsWheel); } catch (e) { console.error("WheelQ", e); }
                 });
 
                 qdSlow(db.collection("tranhthuong_history"), 500).onSnapshot(snap => {

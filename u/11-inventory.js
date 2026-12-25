@@ -21,6 +21,7 @@
         };
         var SRC = { lixi: '🧧 Rút lì xì', wheel: '🎡 Vòng quay', daily: '💰 Lì xì hằng ngày', lucky: '🎯 Quay số may mắn', tour: '🏆 Giải đấu' };
 
+        const qCode = function (id) { let h = 2166136261; const k = 'wheel_question_' + id; for (let i = 0; i < k.length; i++) { h ^= k.charCodeAt(i); h = Math.imul(h, 16777619); } h ^= h >>> 13; h = Math.imul(h, 2246822507); h ^= h >>> 16; return 'CH' + (h >>> 0).toString(36).toUpperCase().slice(-6).padStart(6, '0'); };   // mã câu hỏi Vòng Quay: cùng công thức QHash.code
         window.Inventory = {
             owner: null, unsubs: [], data: { lixi: [], wheel: [], daily: [], lucky: [] }, spinTickets: 0, f: 'all', limit: 30, last: {},
             // Bắt đầu nghe dữ liệu của tài khoản đang đăng nhập (tự khởi động lại khi đổi tài khoản)
@@ -34,7 +35,7 @@
                     self.unsubs.push(q.onSnapshot(function (snap) { self.data[key] = snap.docs.map(function (d) { var o = map(d.data()); o.id = d.id; return o; }); ok(); self.renderList(); }, bad));   // o.id: tra trạng thái chuyển khoản (payouts)
                 };
                 listen(db.collection('tranhthuong_history').where('userId', '==', me), 'lixi', function (d) { return { src: 'lixi', prize: d.result, wish: d.wish, ts: d.timestamp }; });
-                listen(db.collection('spin_history').where('userId', '==', me), 'wheel', function (d) { return { src: 'wheel', prize: d.result, wish: d.wish, ts: d.timestamp }; });
+                listen(db.collection('spin_history').where('userId', '==', me), 'wheel', function (d) { return { src: 'wheel', prize: d.result, wish: d.wish, ts: d.timestamp, qid: d.questionId || '' }; });
                 // Quay Số May Mắn: phần thưởng đã trao (lucky_rewards, có thể nhiều người trúng 1 phiên)
                 self.unsubs.push(db.collection('lucky_rewards').where('all', 'array-contains', me).onSnapshot(function (snap) {
                     var LRw = window.LuckyReward; self.data.lucky = [];
@@ -94,6 +95,7 @@
                         '<div class="inv2-row-ico">' + ico + '</div><div class="inv2-row-main">' +
                         '<div class="inv2-row-top"><span class="inv2-row-prize">' + esc(title) + '</span><span class="inv2-row-time">' + esc(fmtTime(r.ts)) + '</span></div>' +
                         '<div class="inv2-row-src">' + SRC[r.src] + (r.revoked ? ' · đã bị thu hồi' : '') + '</div>' +
+                        (r.qid ? '<div class="inv2-row-src inv2-code">Mã câu hỏi: <b>' + qCode(r.qid) + '</b></div>' : '') +
                         (r.wish ? '<div class="inv2-row-wish">“' + esc(r.wish) + '”</div>' : '') +
                         (r.money > 0 && window.PayoutUser ? window.PayoutUser.badge(r) : '') + (r.tag || '') +
                         '</div></div>';
