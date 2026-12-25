@@ -2093,7 +2093,7 @@ const QVis = {
                 box.innerHTML = vis.list.map((q, i) => {
                     const me = q.claimedBy === State.currentUser, taken = !!q.claimedBy && !me;
                     let body;
-                    if (this.pending[q.id] && !q.claimedBy) body = `<div class="quiz-state checking">⏳ Đáp án đúng! Đang ghi nhận lượt quay cho bạn...</div>`;
+                    if (this.pending[q.id] && !q.claimedBy) body = `<div class="quiz-state checking">⏳ Đang kiểm tra đáp án...</div>`;
                     else if (me) body = `<div class="quiz-state">${q.ticketUsed === true ? '✅ Bạn đã trả lời đúng — lượt quay đã sử dụng' : '🎟️ Bạn đã trả lời đúng! Đang giữ 1 lượt quay — bấm BẮT ĐẦU QUAY'}</div>`;
                     else if (taken) body = `<div class="quiz-state">🔒 Trả lời đúng đầu tiên: <b>${this.esc(q.claimedBy)}</b>${q.claimedAt ? ' lúc ' + Firsts.when(q.claimedAt) : ''}</div>`;
                     else body = `<div class="quiz-form"><input class="quiz-input" type="text" data-qid="${q.id}" maxlength="120" autocomplete="off" placeholder="${closed ? 'Vòng quay đang đóng' : 'Nhập đáp án...'}" value="${this.esc(this.drafts[q.id] || '')}" ${closed ? 'disabled' : ''} onfocus="Quiz.warm('${q.id}')" oninput="Quiz.drafts['${q.id}']=this.value;Quiz.warm('${q.id}')" onkeydown="if(event.key==='Enter')Quiz.submit('${q.id}')"><button class="quiz-btn" data-qbtn="${q.id}" ${closed ? 'disabled' : ''} onclick="Quiz.submit('${q.id}')">Xác thực</button></div>`;
@@ -2160,15 +2160,15 @@ const QVis = {
                 const val = this.drafts[qid] || '';
                 if (!QHash.norm(val)) { Utils.toast("Vui lòng nhập đáp án.", "warning"); return; }
                 const h = QHash.hash(qid, val);
-                if (!(q.answerHashes || []).includes(h)) {
+                const wrong = () => {
                     this.cooldownUntil = Date.now() + 4000;
                     const el = document.getElementById('quiz-' + qid); if (el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); }
                     Utils.toast("Chưa đúng rồi, hãy thử lại sau vài giây!", "error");
-                    return;
-                }
+                };
+                if (Array.isArray(q.answerHashes) && !q.answerHashes.includes(h)) return wrong();   // máy chủ bản cũ còn gửi mã đáp án về máy
                 this.pending[qid] = true;
                 delete this.drafts[qid];
-                this.render();   // phản hồi tức thì: "Đáp án đúng! Đang ghi nhận..." (đáp án đã kiểm tra ngay trên máy)
+                this.render();   // phản hồi tức thì: "Đang kiểm tra đáp án..." (máy chủ chấm)
                 try {
                     // Giao dịch: chỉ người ghi thành công ĐẦU TIÊN được xác thực câu hỏi
                     // (đã mở sẵn khi người chơi gõ đáp án -> chỉ còn 1 lượt ghi; chưa mở thì đọc + ghi như bình thường)
@@ -2183,15 +2183,16 @@ const QVis = {
                     Utils.toast("🎉 Chính xác! Bạn là người đầu tiên — nhận 1 lượt quay!", "success");
                     const wc = document.getElementById('wheel-container-ui'); if (wc && wc.scrollIntoView) wc.scrollIntoView({ behavior: 'smooth', block: 'center' });
                 } catch (err) {
-                    const c = err && err.code;
+                    const c = err && err.code; let isWrong = false;
                     if (c === 'TAKEN') Utils.toast(`Rất tiếc! ${err.by} đã xác thực câu hỏi này trước bạn.`, "warning");
                     else if (c === 'CLOSED') Utils.toast("Vòng quay vừa đóng cửa.", "warning");
                     else if (c === 'GONE') Utils.toast("Câu hỏi này không còn khả dụng.", "warning");
                     else if (c === 'NOTNOW') { Utils.toast("Đã hết thời gian trả lời câu hỏi này.", "warning"); this.render(); }
-                    else if (c === 'WRONG') Utils.toast("Đáp án vừa được thay đổi, hãy thử lại.", "warning");
+                    else if (c === 'WRONG') isWrong = true;
+                    else if (c === 'SLOW') { this.cooldownUntil = Date.now() + (err.wait || 3) * 1000; Utils.toast(`Bạn trả lời sai nhiều lần, vui lòng đợi ${err.wait > 60 ? Math.ceil(err.wait / 60) + ' phút' : (err.wait || 3) + ' giây'} rồi thử lại.`, "warning"); }
                     else { console.error(err); Utils.toast("Không xác thực được, vui lòng thử lại.", "error"); }
                     if (c !== 'TAKEN' && c !== 'GONE' && c !== 'NOTNOW') this.drafts[qid] = val;   // giữ lại đáp án để bấm lại
-                    delete this.pending[qid]; this.render();
+                    delete this.pending[qid]; this.render(); if (isWrong) wrong();
                 } finally { delete this.pending[qid]; }
             }
         };

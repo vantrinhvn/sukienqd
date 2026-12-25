@@ -18,7 +18,7 @@ const { DatabaseSync } = require('node:sqlite');
 const PORT = +process.env.PORT || 8787;
 const DATA = process.env.DATA || path.join(__dirname, 'data');
 const BK = path.join(DATA, 'backup');
-const VER = 'qd-vps-42';
+const VER = 'qd-vps-43';
 const SRC_URL = 'https://raw.githubusercontent.com/vantrinhvn/sukienqd/main/vps/server.js';
 fs.mkdirSync(BK, { recursive: true });
 
@@ -152,14 +152,16 @@ function verify(t) {
 }
 function authConn(conn, u) { conn.u = u; conn.role = roleOf(u); return conn.role; }
 // Dữ liệu gửi ra: thành viên không thấy mật khẩu
-const HIDE = { accounts: ['pass'], pending_users: ['pass', 'password'] };
+const HIDE = { wheel_questions: ['answerHashes'], accounts: ['pass'], pending_users: ['pass', 'password'] };
 /* Dữ liệu tiền: thành viên chỉ đọc được của chính mình, chưa đăng nhập thì không đọc được gì */
 const OWN_ONLY = new Set(['bank_info', 'payouts', 'point_cashout']);
+const STAFF_ONLY = new Set(['wheel_question_keys', 'wheel_bank']);   // đáp án + kho câu hỏi Vòng Quay: chỉ Ban Quản Trị đọc / ghi
 /* Truy vấn từ trang web / app. Khác runQuery (nội bộ máy chủ):
    - bộ sưu tập OWN_ONLY: lọc còn tài liệu của chính người hỏi (lọc TRƯỚC khi cắt limit);
    - trường ẩn (mật khẩu): chỉ cho so khớp đúng cả tên + mật khẩu, không cho dò bằng <, >, in, orderBy... */
 function readQuery(conn, q) {
   if (!q || typeof q.col !== 'string') throw err('invalid-argument', 'Truy vấn sai');
+  if (STAFF_ONLY.has(q.col) && !isStaff(conn)) return [];
   const hide = HIDE[q.col];
   if (hide && !isAdmin(conn)) {
     const W = Array.isArray(q.where) ? q.where : [], isHid = f => hide.includes(String(f).split('.')[0]);
@@ -174,7 +176,7 @@ function readQuery(conn, q) {
 }
 const ownDoc = (conn, c, id, d) => !!(conn && conn.u && d && (c === 'bank_info' ? id === conn.u : d.user === conn.u));   // bank_info: chủ = mã tài liệu (bản khai cũ có thể thiếu trường user)
 function view(conn, c, d, id) {
-  if ((c === 'acc_sessions' || c === 'acc_devices') && !isStaff(conn)) return {};
+  if ((c === 'acc_sessions' || c === 'acc_devices' || STAFF_ONLY.has(c)) && !isStaff(conn)) return {};
   if ((c === 'regid_auto' || c === 'regid_log') && !isStaff(conn)) return {};   // cấu hình tự kiểm tra quân đoàn (có thể chứa mã dịch vụ): chỉ Ban Quản Trị
   if (OWN_ONLY.has(c) && d && !isStaff(conn) && !ownDoc(conn, c, id, d)) return {};   // tài khoản ngân hàng / phiếu trả thưởng: chỉ chính chủ và Ban Quản Trị
   if (c === 'private_chat' && d && d.abot === true && !isStaff(conn)) return {};   // hỏi – đáp với Bot Quản Lý: chỉ Ban Quản Trị
@@ -199,7 +201,7 @@ function view(conn, c, d, id) {
 const SETTINGS_OPEN = new Set([]);   // cài đặt thành viên được ghi (không còn: dạy Quân Sư AI chỉ Ban Quản Trị; chia sẻ video đi qua lệnh act)
 // Chỉ máy chủ (lệnh act) hoặc Ban Quản Trị được ghi: thành viên tự ghi = tự tạo đơn rút tiền / đơn quà / tặng lượt không trừ gì
 const SERVER_ONLY = new Set(['payouts', 'point_cashout', 'point_cashout_daily', 'shop_orders', 'point_shop_stock', 'point_shop_daily', 'transfer_history',
-  'lixi_history', 'lixi_daily', 'spin_history', 'wheel_stock', 'wheel_questions', 'tranhthuong_history', 'tranhthuong_stock', 'lucky_numbers', 'lucky_number_history', 'lucky_rewards',
+  'lixi_history', 'lixi_daily', 'spin_history', 'wheel_stock', 'wheel_questions', 'wheel_question_keys', 'wheel_bank', 'tranhthuong_history', 'tranhthuong_stock', 'lucky_numbers', 'lucky_number_history', 'lucky_rewards',
   'attendance', 'invite_history', 'gifts', 'gift_claims', 'tournament_rewards', 'con_stats', 'con_history', 'rps_rooms', 'rps_history', 'point_history', 'video_share_log',
   'acc_sessions', 'acc_devices', 'media', 'regid_auto', 'regid_log', 'lang_players']);
 /* Đợt 4: trường trong tài khoản chỉ máy chủ (lệnh act) / Ban Quản Trị được đổi -> thành viên không tự cộng điểm, lượt, mở khóa, đổi tên... */
@@ -1860,6 +1862,24 @@ function quizOpen(c, now) {   // khung giờ hiện câu hỏi hằng ngày (gi�
   const d = new Date(now + 7 * 3600e3), cur = d.getUTCHours() * 60 + d.getUTCMinutes();
   return s2 < e ? (cur >= s2 && cur < e) : (cur >= s2 || cur < e);
 }
+/* Trả lời sai: chờ 3 giây mới được thử tiếp, sai 30 lần trong 10 phút thì nghỉ tới khi đủ 10 phút (chống dò đáp án bằng máy) */
+const WQ_RL = new Map();
+function wqWrong(u, now) {
+  const L = (WQ_RL.get(u) || []).filter(t => now - t < 600000);
+  if (!L.length) WQ_RL.delete(u);
+  const wait = L.length >= 30 ? 600000 - (now - L[0]) : L.length ? 3000 - (now - L[L.length - 1]) : 0;
+  return { L, wait };
+}
+/* Nạp kho câu hỏi (Admin > Vòng Quay): mỗi chủ đề 1 tài liệu wheel_bank/{mã}; clear = xóa kho cũ trước khi nạp */
+function actWheelBank(conn, a) {
+  if (!conn.u || !isStaff(conn)) throw err('permission-denied', 'STAFF');
+  if (a.clear === true) { const W = [...(COLS.get('wheel_bank') || new Map()).keys()].map(id => ({ op: 'delete', path: 'wheel_bank/' + id })); if (W.length) commit(W, null, ACT_LOCAL); return { cleared: W.length }; }
+  const id = String(a.id || ''), name = String(a.name || '').trim().slice(0, 60);
+  const items = (Array.isArray(a.items) ? a.items : []).filter(x => Array.isArray(x) && typeof x[0] === 'string' && typeof x[1] === 'string' && x[0].trim() && x[1].trim()).slice(0, 2000).map(x => ({ q: x[0].trim().slice(0, 300), a: x[1].trim().slice(0, 600) }));
+  if (!/^c\d{1,3}$/.test(id) || !name || !items.length) throw err('invalid-argument', 'BANK');
+  commit([{ op: 'set', path: 'wheel_bank/' + id, data: { name, items, ord: +id.slice(1), by: conn.u, updatedAt: Date.now() } }], null, ACT_LOCAL);
+  return { n: items.length };
+}
 function actWheelClaim(conn, a) {   // trả lời đúng câu hỏi -> giữ 1 vé quay (người đúng ĐẦU TIÊN)
   const me = actMe(conn), u = me.d.user, now = Date.now(), cfg = setting('wheel_config') || {}, qid = String(a.qid || ''), h = String(a.h || '');
   if (closedBy(cfg)) throw err('failed-precondition', 'CLOSED');
@@ -1867,7 +1887,8 @@ function actWheelClaim(conn, a) {   // trả lời đúng câu hỏi -> giữ 1 
   if (!d || d.active === false) throw err('failed-precondition', 'GONE');
   if ((d.showAt && now < d.showAt) || (d.hideAt && now >= d.hideAt) || !quizOpen(quizCfg(cfg.quiz), now)) throw err('failed-precondition', 'NOTNOW');
   if (d.claimedBy) throw err('failed-precondition', 'TAKEN', { by: d.claimedBy });
-  if (!h || !(d.answerHashes || []).includes(h)) throw err('failed-precondition', 'WRONG');
+  const rl = wqWrong(u, now); if (rl.wait > 0) throw err('resource-exhausted', 'SLOW', { wait: Math.ceil(rl.wait / 1000) });
+  if (!h || !(d.answerHashes || []).includes(h)) { rl.L.push(now); WQ_RL.set(u, rl.L); throw err('failed-precondition', 'WRONG'); }
   commit([{ op: 'update', path: 'wheel_questions/' + qid, data: { claimedBy: u, claimedAt: now, ticketUsed: false } }], null, ACT_LOCAL);
   return { qid };
 }
@@ -3324,7 +3345,7 @@ async function payAdmin(conn, m) {
 }
 
 const ACTS = { 'shop.buy': actShopBuy, 'cashout': actCashout, 'gift.turns': actGiftTurns,
-  'lixi.pick': actLixi, 'wheel.claim': actWheelClaim, 'wheel.spin': actWheelSpin, 'tranh.open': actTranh, 'lucky.pick': actLuckyPick,
+  'lixi.pick': actLixi, 'wheel.claim': actWheelClaim, 'wheel.bank': actWheelBank, 'wheel.spin': actWheelSpin, 'tranh.open': actTranh, 'lucky.pick': actLuckyPick,
   'task.login': actTaskLogin, 'att.check': actAttend, 'invite.use': actInvite, 'gift.claim': actGiftClaim, 'con.wind': actConWind, 'con.free': actConFree, 'con.throw': actConThrow,
   'rps.find': actRpsFind, 'rps.ping': actRpsPing, 'rps.move': actRpsMove, 'rps.leave': actRpsLeave, 'acc.unlockReq': actUnlockReq, 'acc.unlock': actUnlock, 'video.share': actVideoShare, 'video.remove': actVideoRemove,
   'media.check': actMediaCheck, 'media.del': actMediaDel, 'media.stats': actMediaStats, 'media.clear': actMediaClear,

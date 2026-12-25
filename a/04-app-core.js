@@ -991,40 +991,6 @@ const QVis = {
     fmtLeft(ms) { ms = Math.max(0, ms); const s = Math.floor(ms / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60, p = v => String(v).padStart(2, '0'); return (h ? h + ':' + p(m) : m) + ':' + p(x); }
 };
 
-        // Kho câu đố Tết có sẵn (đáp án cách nhau bởi |, so khớp không phân biệt dấu/hoa thường)
-        const WQ_BANK = [
-            ['Năm 2027 âm lịch là năm con gì?', 'Dê | Con dê | Mùi | Đinh Mùi | Năm Mùi'],
-            ['Năm 2026 âm lịch là năm con gì?', 'Ngựa | Con ngựa | Ngọ | Bính Ngọ | Năm Ngọ'],
-            ['Tết Nguyên Đán bắt đầu vào ngày mùng mấy tháng Giêng âm lịch?', '1 | Mùng 1 | Mồng 1 | Một | Mùng một | Mồng một'],
-            ['Bánh truyền thống hình vuông gói lá dong ngày Tết miền Bắc là bánh gì?', 'Bánh chưng | Chưng'],
-            ['Bánh truyền thống hình trụ dài ngày Tết miền Nam là bánh gì?', 'Bánh tét | Tét'],
-            ['Ông Công Ông Táo về trời vào ngày nào tháng Chạp âm lịch?', '23 | Ngày 23 | 23 tháng Chạp | 23 tháng 12 | Hăm ba'],
-            ['Ông Táo cưỡi con vật gì để về chầu trời?', 'Cá chép | Cá'],
-            ['Hoa đặc trưng ngày Tết của miền Bắc là hoa gì?', 'Hoa đào | Đào | Cành đào'],
-            ['Hoa đặc trưng ngày Tết của miền Nam là hoa gì?', 'Hoa mai | Mai | Mai vàng | Hoa mai vàng'],
-            ['Mâm ngũ quả ngày Tết gồm bao nhiêu loại quả?', '5 | Năm | 5 loại | Năm loại'],
-            ['Người đầu tiên bước vào nhà sau giao thừa gọi là tục gì?', 'Xông đất | Xông nhà | Đạp đất'],
-            ['Thời khắc chuyển giao giữa năm cũ và năm mới gọi là gì?', 'Giao thừa | Đêm giao thừa'],
-            ['Tháng cuối cùng của năm âm lịch được gọi là tháng gì?', 'Tháng Chạp | Chạp'],
-            ['Tháng đầu tiên của năm âm lịch được gọi là tháng gì?', 'Tháng Giêng | Giêng'],
-            ['Phong bao màu đỏ đựng tiền mừng tuổi ngày Tết gọi là gì?', 'Lì xì | Bao lì xì | Phong bao | Bao đỏ'],
-            ['Điền vào chỗ trống: "Thịt mỡ, dưa hành, câu đối đỏ. Cây nêu, tràng pháo, bánh ... xanh"', 'Chưng | Bánh chưng'],
-            ['12 con giáp gồm bao nhiêu con vật?', '12 | Mười hai'],
-            ['Con giáp đứng đầu tiên trong 12 con giáp là con gì?', 'Chuột | Con chuột | Tý | Tí'],
-            ['Con giáp đứng cuối cùng trong 12 con giáp là con gì?', 'Lợn | Con lợn | Heo | Con heo | Hợi'],
-            ['Trong 12 con giáp của Việt Nam, con Mèo thay cho con vật nào?', 'Thỏ | Con thỏ'],
-            ['Cây dựng trước sân nhà ngày Tết để xua đuổi tà ma gọi là cây gì?', 'Cây nêu | Nêu'],
-            ['Đầu năm người ta thường đến xin chữ của ai?', 'Ông đồ | Thầy đồ | Ông đồ già'],
-            ['Món thịt kho với trứng vịt ngày Tết của miền Nam thường gọi là gì?', 'Thịt kho trứng | Thịt kho tàu | Thịt kho hột vịt | Thịt kho'],
-            ['Hoàn thành câu: "Mùng 1 Tết cha, mùng 2 Tết ..., mùng 3 Tết thầy"', 'Mẹ'],
-            ['Rằm tháng Giêng còn được gọi là Tết gì?', 'Nguyên Tiêu | Tết Nguyên Tiêu | Thượng Nguyên | Tết Thượng Nguyên'],
-            ['Bánh chưng được gói bằng loại lá gì?', 'Lá dong | Dong'],
-            ['Theo truyền thuyết, hoàng tử nào đã làm ra bánh chưng, bánh giầy?', 'Lang Liêu | Hoàng tử Lang Liêu'],
-            ['Món dưa muối thường ăn kèm bánh chưng, thịt mỡ ngày Tết miền Bắc là gì?', 'Dưa hành | Hành muối | Hành củ muối'],
-            ['Tết Nguyên Đán còn được gọi ngắn gọn là Tết gì?', 'Tết Ta | Tết Âm lịch | Tết Cổ truyền | Tết Âm'],
-            ['Năm 2027 là năm Đinh ...? (điền con giáp)', 'Mùi | Dê']
-        ];
-
         /* ===== Câu hỏi nhận lượt quay: wheel_questions (công khai, đáp án đã băm) + wheel_question_keys (đáp án gốc cho admin) ===== */
         const WheelQ = (() => {
             const $ = id => document.getElementById(id);
@@ -1035,6 +1001,29 @@ const QVis = {
             const fromInput = v => { if (!v) return null; const t = new Date(v).getTime(); return isNaN(t) ? null : t; };
             const visible = () => QVis.compute(qs, quizCfg, Date.now(), null);
 
+            // Kho câu hỏi theo chủ đề: nằm trên máy chủ (wheel_bank, chỉ Ban Quản Trị đọc được), KHÔNG để trong mã nguồn vì web + GitHub ai cũng mở xem được
+            let WQ_CATS = [], WQ_BANK = [];
+            // Tệp kho: "# Tên chủ đề" rồi mỗi dòng "câu hỏi => đáp án | cách viết khác"
+            const parseBank = txt => {
+                const cats = [], by = {}, seen = new Set(); let cur = null, n = 0, bad = 0;
+                const cat = name => by[name] || (cats.push(by[name] = { name, items: [] }), by[name]);
+                String(txt || '').replace(/^\uFEFF/, '').split(/\r?\n/).forEach(l => {
+                    l = l.trim(); if (!l) return; if (l[0] === '#') { cur = cat(l.replace(/^#+\s*/, '').slice(0, 60) || 'Khác'); return; }
+                    const i = l.lastIndexOf('=>'), q = i > 0 ? l.slice(0, i).trim() : '', a = i > 0 ? parseAnswers(l.slice(i + 2)).join(' | ') : '', k = QHash.norm(q);
+                    if (!k || !a) { bad++; return; } if (seen.has(k)) return; seen.add(k); (cur || (cur = cat('Khác'))).items.push([q.slice(0, 300), a]); n++;
+                });
+                return { cats: cats.filter(c => c.items.length), n, bad };
+            };
+            let limit = 100;   // bảng chỉ vẽ từng phần: kho 1000 câu vẽ hết sẽ giật
+            const bankLeft = cat => { const have = new Set(qs.map(q => QHash.norm(q.question))); return WQ_BANK.filter(([q, , c]) => (!cat || c === cat) && !have.has(QHash.norm(q))); };
+            const paintBank = () => {
+                const el = $('wq-bank-cat'); if (!el) return; const L = bankLeft(''), n = {}; L.forEach(x => { n[x[2]] = (n[x[2]] || 0) + 1; });
+                const cur = el.value, html = `<option value="">Tất cả chủ đề (${L.length})</option>` + WQ_CATS.map(c => `<option value="${esc(c)}"${n[c] ? '' : ' disabled'}>${esc(c)} (${n[c] || 0})</option>`).join('');
+                if (el.__h !== html) { el.__h = html; el.innerHTML = html; el.value = n[cur] ? cur : ''; }
+                $('wq-bank-left').textContent = el.value ? n[el.value] || 0 : L.length; $('wq-bank-size').textContent = WQ_BANK.length;
+                $('wq-bank-has').style.display = WQ_BANK.length ? '' : 'none'; $('wq-bank-none').style.display = WQ_BANK.length ? 'none' : '';
+                document.querySelectorAll('.wq-bank .wq-need').forEach(x => { x.style.display = WQ_BANK.length ? '' : 'none'; });
+            };
             const parseAnswers = raw => {
                 const seen = new Set(), out = [];
                 String(raw || '').split('|').map(x => x.trim().replace(/\s+/g, ' ')).forEach(a => { const n = QHash.norm(a); if (n && !seen.has(n)) { seen.add(n); out.push(a.slice(0, 120)); } });
@@ -1060,7 +1049,12 @@ const QVis = {
                 const vis = visible(), visIds = new Set(vis.list.map(q => q.id)), now = Date.now();
                 visSig = vis.list.map(q => q.id).join() + '|' + vis.open; updateLive(vis);
                 if (!qs.length) { tb.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-8">Chưa có câu hỏi nào. Hãy thêm câu hỏi đầu tiên ở trên.</td></tr>'; return; }
-                tb.innerHTML = qs.map((q, i) => {
+                paintBank();
+                const kw = QHash.norm(($('wq-find') || {}).value), fl = ($('wq-filter') || {}).value || '';
+                const rows = qs.map((q, i) => [q, i]).filter(([q]) => (!fl || (fl === 'open' ? !q.claimedBy && q.active !== false : fl === 'done' ? !!q.claimedBy : q.active === false)) && (!kw || QHash.norm(q.question + ' ' + (keys[q.id] || []).join(' ') + ' ' + (q.claimedBy || '')).includes(kw)));
+                const mb = $('wq-more'); if (mb) { mb.style.display = rows.length > limit ? '' : 'none'; mb.textContent = `Xem thêm (còn ${rows.length - limit} câu)`; }
+                if (!rows.length) { tb.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-8">Không có câu hỏi nào khớp.</td></tr>'; return; }
+                tb.innerHTML = rows.slice(0, limit).map(([q, i]) => {
                     const ans = keys[q.id] ? keys[q.id].join('  |  ') : '';
                     let st;
                     if (q.claimedBy) st = `<span class="badge badge-danger" style="text-transform:none">✅ ${esc(q.claimedBy)}</span><div class="text-muted text-xs mt-1">${esc(fmtTime(q.claimedAt))} · ${q.ticketUsed ? 'đã quay' : 'chưa quay'}</div>`;
@@ -1122,7 +1116,11 @@ const QVis = {
                         keys = {}; snap.docs.forEach(d => { keys[d.id] = Array.isArray(d.data().answers) ? d.data().answers : []; }); render();
                     }, err => console.error(err));
                     ['wq-question', 'wq-answers'].forEach(id => $(id).addEventListener('keydown', e => { if (e.key === 'Enter') WheelQ.save(); }));
-                    $('wq-bank-size').textContent = WQ_BANK.length;
+                    db.collection('wheel_bank').onSnapshot(snap => {
+                        const L = snap.docs.map(d => d.data()).filter(d => d && Array.isArray(d.items)).sort((a, b) => (a.ord || 0) - (b.ord || 0));
+                        WQ_CATS = L.map(d => d.name); WQ_BANK = L.flatMap(d => d.items.map(x => [x.q, x.a, d.name])); paintBank();
+                    }, err => console.error(err));
+                    paintBank();
                     // Mỗi giây: cập nhật đếm ngược; nếu bộ câu đang hiện thay đổi (đổi phiên / tới giờ hẹn) thì vẽ lại bảng
                     setInterval(() => { const v = visible(); if (v.list.map(q => q.id).join() + '|' + v.open !== visSig) render(); else updateLive(v); }, 1000);
                 },
@@ -1174,26 +1172,53 @@ const QVis = {
                         setDirty = false; paintDirty(); Utils.toast('Đã lưu cài đặt hiển thị câu hỏi!', 'success');
                     } catch (e) { console.error(e); Utils.toast('Không lưu được cài đặt.', 'error'); }
                 },
-                addRandom: async () => {
+                paintBank: () => paintBank(),
+                importBank: async inp => {
+                    const f = inp.files && inp.files[0]; inp.value = ''; if (!f || busy) return;
+                    if (f.size > 3e6) return Utils.toast('Tệp quá lớn, hãy chọn đúng tệp kho câu hỏi (.txt).', 'warning');
+                    const r = parseBank(await f.text());
+                    if (!r.n || r.cats.length > 200) return Utils.toast('Không đọc được câu hỏi nào. Mỗi dòng cần có dạng: câu hỏi => đáp án', 'warning');
+                    const run = async () => {
+                        busy = true; const b = $('wq-bank-load'), old = b.innerHTML;
+                        try {
+                            await window.QDdb.act('wheel.bank', { clear: true });
+                            for (let i = 0; i < r.cats.length; i++) { b.textContent = `Đang nạp ${i + 1}/${r.cats.length}`; await window.QDdb.act('wheel.bank', { id: 'c' + (i + 1), name: r.cats[i].name, items: r.cats[i].items }); }
+                            Utils.toast(`Đã nạp ${r.n} câu hỏi vào kho.` + (r.bad ? ` Bỏ qua ${r.bad} dòng sai mẫu.` : ''), 'success');
+                        } catch (e) { console.error(e); Utils.toast('Chưa nạp được kho. Hãy vào Máy chủ VPS bấm "Cập nhật máy chủ" rồi nạp lại.', 'error'); }
+                        b.innerHTML = old; busy = false;
+                    };
+                    if (!WQ_BANK.length) return run();
+                    confirmAction(`Thay kho hiện tại (${WQ_BANK.length} câu) bằng tệp mới có <b>${r.n} câu</b>?<br>Các câu đã thêm vào danh sách bên dưới vẫn giữ nguyên.`, 'Thay kho', run);
+                },
+                find: () => { limit = 100; render(); },
+                more: () => { limit += 200; render(); },
+                addRandom: () => {
                     if (busy) return;
-                    const n = parseInt($('wq-bank-n').value) || 5;
-                    const have = new Set(qs.map(q => QHash.norm(q.question)));
-                    const pool = WQ_BANK.filter(([q]) => !have.has(QHash.norm(q)));
-                    if (!pool.length) return Utils.toast('Đã thêm hết câu hỏi trong kho có sẵn.', 'warning');
+                    const cat = $('wq-bank-cat').value, want = parseInt($('wq-bank-n').value), pool = bankLeft(cat);
+                    if (!pool.length) return Utils.toast(cat ? 'Đã thêm hết câu hỏi của chủ đề này.' : 'Đã thêm hết câu hỏi trong kho.', 'warning');
                     for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
-                    const pick = pool.slice(0, n);
-                    busy = true;
-                    try {
-                        const batch = db.batch(), t0 = Date.now();
-                        pick.forEach(([question, raw], k) => {
-                            const id = db.collection('wheel_questions').doc().id, answers = parseAnswers(raw);
-                            batch.set(db.collection('wheel_questions').doc(id), { question, answerHashes: answers.map(a => QHash.hash(id, a)), showAt: null, hideAt: null, active: true, createdAt: t0 + k, claimedBy: null, claimedAt: null, ticketUsed: null });
-                            batch.set(db.collection('wheel_question_keys').doc(id), { answers, updatedAt: t0 });
-                        });
-                        await batch.commit();
-                        Utils.toast(`Đã thêm ${pick.length} câu hỏi Tết ngẫu nhiên!`, 'success');
-                    } catch (e) { console.error(e); Utils.toast('Không thêm được câu hỏi, vui lòng thử lại.', 'error'); }
-                    busy = false;
+                    const pick = want > 0 ? pool.slice(0, want) : pool, openNow = qs.filter(q => q.active !== false && !q.claimedBy).length;
+                    const fixCount = QVis.cfg(quizCfg).count === 0 && openNow + pick.length > 30;   // đang để "hiện tất cả": hàng trăm câu cùng lúc sẽ dài và nặng
+                    const run = async () => {
+                        busy = true; const btn = $('wq-bank-add'), old = btn && btn.innerHTML; let done = 0;
+                        try {
+                            if (fixCount) await db.collection('settings').doc('wheel_config').set({ quiz: Object.assign({ mode: 'all', rotateMin: 30, start: '', end: '' }, quizCfg, { count: 5 }) }, { merge: true });
+                            const t0 = Date.now();
+                            for (let i = 0; i < pick.length; i += 200) {   // máy chủ nhận tối đa 500 lệnh ghi / lần, mỗi câu 2 lệnh
+                                const batch = db.batch(), part = pick.slice(i, i + 200);
+                                part.forEach(([question, raw], k) => {
+                                    const id = db.collection('wheel_questions').doc().id, answers = parseAnswers(raw);
+                                    batch.set(db.collection('wheel_questions').doc(id), { question, answerHashes: answers.map(a => QHash.hash(id, a)), showAt: null, hideAt: null, active: true, createdAt: t0 + i + k, claimedBy: null, claimedAt: null, ticketUsed: null });
+                                    batch.set(db.collection('wheel_question_keys').doc(id), { answers, updatedAt: t0 });
+                                });
+                                await batch.commit(); done += part.length; if (btn) btn.textContent = `Đã thêm ${done}/${pick.length}`;
+                            }
+                            Utils.toast(`Đã thêm ${done} câu hỏi từ kho.` + (fixCount ? ' Người dùng sẽ thấy 5 câu cùng lúc.' : ''), 'success');
+                        } catch (e) { console.error(e); Utils.toast(done ? `Mới thêm được ${done}/${pick.length} câu. Bấm lại để thêm tiếp, câu đã có sẽ được bỏ qua.` : 'Không thêm được câu hỏi, vui lòng thử lại.', 'error'); }
+                        if (btn) btn.innerHTML = old; busy = false; paintBank();
+                    };
+                    if (pick.length <= 30 && !fixCount) return run();
+                    confirmAction(`Thêm <b>${pick.length} câu hỏi</b>${cat ? ' chủ đề <b>' + esc(cat) + '</b>' : ''}?<br>Mỗi câu trả lời đúng là 1 lượt quay, tối đa thêm <b>${pick.length} lượt</b>. Tiền thưởng vẫn dừng theo số giải còn lại trong Vòng Quay.` + (fixCount ? '<br>Đang để hiện tất cả câu cùng lúc, hệ thống sẽ đổi sang <b>hiện 5 câu</b>, trả lời xong câu nào thì có câu mới thay.' : ''), `Thêm ${pick.length} câu`, run);
                 },
                 toggle: async id => {
                     const q = qs.find(x => x.id === id); if (!q) return;

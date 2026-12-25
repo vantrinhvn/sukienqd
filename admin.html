@@ -80,7 +80,7 @@
 
     <!-- Giao diện + mã của trang Admin nằm trong thư mục a/: admin.css và các file NN-ten.js (NN = thứ tự chạy);
          vài file dùng chung với trang thành viên nằm trong u/. Sửa xong chạy: python3 .github/scripts/stamp.py -->
-    <link rel="stylesheet" href="a/admin.css?v=ccaa87bb">
+    <link rel="stylesheet" href="a/admin.css?v=9fa4498b">
 
     <!-- QD ADMIN LAYOUT 2.1: thanh bên (máy tính) + thanh dưới & menu (điện thoại) -->
 
@@ -1832,15 +1832,22 @@
 
                         <!-- Thêm nhanh câu hỏi Tết có sẵn -->
                         <div class="wq-bank">
-                            <div style="flex: 1 1 240px;">
-                                <div class="font-bold" style="margin-bottom: 4px;">🧧 Thêm nhanh câu hỏi Tết ngẫu nhiên</div>
-                                <div class="text-muted text-xs">Lấy ngẫu nhiên từ kho <b id="wq-bank-size">0</b> câu đố Tết có sẵn đáp án (bỏ qua câu đã có). Có thể sửa lại sau khi thêm.</div>
+                            <div style="flex: 1 1 100%;">
+                                <div class="font-bold" style="margin-bottom: 4px;">Kho câu hỏi có sẵn</div>
+                                <div class="text-muted text-xs" id="wq-bank-has" style="display:none;">Kho có <b id="wq-bank-size">0</b> câu kèm đáp án, còn <b id="wq-bank-left">0</b> câu chưa thêm. Câu đã có trong danh sách được bỏ qua.</div>
+                                <div class="text-muted text-xs" id="wq-bank-none">Chưa có kho. Bấm "Nạp kho từ tệp" rồi chọn tệp câu hỏi (.txt). Kho chỉ Ban Quản Trị xem được.</div>
                             </div>
-                            <div>
+                            <div class="wq-need">
+                                <label for="wq-bank-cat">Chủ đề</label>
+                                <select id="wq-bank-cat" class="form-control" style="appearance: auto; width: 230px; max-width: 100%;" onchange="WheelQ.paintBank()"></select>
+                            </div>
+                            <div class="wq-need">
                                 <label for="wq-bank-n">Số câu</label>
-                                <select id="wq-bank-n" class="form-control" style="appearance: auto; width: 90px;"><option>3</option><option selected>5</option><option>10</option><option>20</option></select>
+                                <select id="wq-bank-n" class="form-control" style="appearance: auto; width: 110px;"><option value="5">5</option><option value="10">10</option><option value="30" selected>30</option><option value="50">50</option><option value="100">100</option><option value="200">200</option><option value="500">500</option><option value="0">Tất cả</option></select>
                             </div>
-                            <button class="btn btn-warning" onclick="WheelQ.addRandom()"><i class="fa-solid fa-shuffle mr-2"></i> Thêm ngẫu nhiên</button>
+                            <button class="btn btn-warning wq-need" id="wq-bank-add" onclick="WheelQ.addRandom()"><i class="fa-solid fa-shuffle mr-2"></i> Thêm ngẫu nhiên</button>
+                            <button class="btn btn-outline" id="wq-bank-load" onclick="document.getElementById('wq-bank-file').click()"><i class="fa-solid fa-file-arrow-up mr-2"></i> Nạp kho từ tệp</button>
+                            <input type="file" id="wq-bank-file" accept=".txt,text/plain" style="display:none;" onchange="WheelQ.importBank(this)">
                         </div>
 
                         <div class="wq-form mb-6">
@@ -1865,6 +1872,10 @@
                                 <button class="btn btn-outline" id="wq-cancel" style="display:none;" onclick="WheelQ.cancelEdit()">Hủy sửa</button>
                             </div>
                         </div>
+                        <div class="wq-find">
+                            <input type="search" id="wq-find" class="form-control" placeholder="Tìm câu hỏi, đáp án, người trả lời" aria-label="Tìm câu hỏi" oninput="WheelQ.find()">
+                            <select id="wq-filter" class="form-control" style="appearance: auto;" aria-label="Lọc câu hỏi" onchange="WheelQ.find()"><option value="">Tất cả</option><option value="open">Chưa ai trả lời</option><option value="done">Đã có người trả lời</option><option value="off">Đang ẩn</option></select>
+                        </div>
                         <div class="table-responsive">
                             <table class="w-full">
                                 <thead>
@@ -1881,6 +1892,7 @@
                                 </tbody>
                             </table>
                         </div>
+                        <button type="button" class="btn btn-outline" id="wq-more" style="display:none; width:100%; margin-top:12px; min-height:44px;" onclick="WheelQ.more()"></button>
                         <p class="wq-note"><i class="fa-solid fa-circle-info mr-1"></i> Không phân biệt hoa/thường, dấu tiếng Việt và ký tự đặc biệt ("Hà Nội!" = "ha noi"). Đáp án được mã hóa (SHA-256) trong câu hỏi hiển thị cho người dùng; bản gốc chỉ lưu ở bộ sưu tập <code>wheel_question_keys</code> để admin xem. <b>Mở lại</b> = xóa người đã xác thực để câu hỏi tiếp tục được trả lời.<br>
                             <i class="fa-solid fa-eye mr-1"></i> Badge <b>👁 Đang hiện</b> = câu người dùng đang thấy lúc này. <b>Số câu hiện cùng lúc</b> áp dụng cho cả 2 chế độ. Chế độ <b>lần lượt</b>: hiện N câu đầu tiên chưa có người trả lời; câu vừa được trả lời giữ thêm 60 giây rồi câu kế tiếp hiện lên. Ở chế độ <b>ngẫu nhiên</b>, mọi người cùng thấy một bộ câu hỏi, tự đổi bộ mới sau mỗi khoảng phút đã đặt (0 = đổi mỗi ngày); câu đã có người trả lời ở phiên trước sẽ được thay bằng câu khác.</p>
                     </div>
@@ -3645,7 +3657,7 @@
     <script id="qd-lucky-reward" src="u/05-qd-lucky-reward.js?v=cdc417a0"></script>
 
     <script src="u/06-lucky-schedule.js?v=80361552"></script>
-    <script src="a/04-app-core.js?v=8cdcf07a"></script>
+    <script src="a/04-app-core.js?v=7086e287"></script>
     <script id="qd-admin-layout-js" src="a/05-qd-admin-layout.js?v=b0c7d3ad"></script>
     <!-- ===== BÁO MẤT KẾT NỐI INTERNET (dùng chung mọi trang) ===== -->
     <div id="qd-net" class="qd-net" role="alert" aria-live="assertive" hidden>
